@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Record};
@@ -11,6 +11,8 @@ use tracing::{Id, Subscriber};
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{Layer, Registry};
+
+use super::lock;
 
 /// One span a [`SpanLog`] saw open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,16 +50,19 @@ impl SpanLog {
     /// Forgets every span recorded so far and returns them.
     #[must_use]
     pub fn take(&self) -> Vec<RecordedSpan> {
-        std::mem::take(&mut *self.entries())
+        std::mem::take(&mut *lock(&self.0))
             .iter()
-            .map(snapshot)
+            .map(|entry| lock(entry).clone())
             .collect()
     }
 
     /// Every span recorded so far, in the order it opened.
     #[must_use]
     pub fn spans(&self) -> Vec<RecordedSpan> {
-        self.entries().iter().map(snapshot).collect()
+        lock(&self.0)
+            .iter()
+            .map(|entry| lock(entry).clone())
+            .collect()
     }
 
     /// The recorded spans named `name`.
@@ -68,22 +73,6 @@ impl SpanLog {
             .filter(|span| span.name == name)
             .collect()
     }
-
-    fn entries(&self) -> MutexGuard<'_, Vec<Entry>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-}
-
-fn snapshot(entry: &Entry) -> RecordedSpan {
-    lock(entry).clone()
-}
-
-fn lock(entry: &Entry) -> MutexGuard<'_, RecordedSpan> {
-    entry
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 struct Fields<'a>(&'a mut BTreeMap<String, String>);
@@ -109,7 +98,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for SpanLog {
             fields,
         }));
         span.extensions_mut().insert(Arc::clone(&entry));
-        self.entries().push(entry);
+        lock(&self.0).push(entry);
     }
 
     fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {

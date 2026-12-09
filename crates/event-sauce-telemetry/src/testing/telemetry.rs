@@ -10,6 +10,7 @@ use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
 
+use super::lock;
 use crate::propagation::install_propagator;
 use crate::Telemetry;
 
@@ -109,10 +110,7 @@ struct Buffer(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for Buffer {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend_from_slice(bytes);
+        lock(&self.0).extend_from_slice(bytes);
         Ok(bytes.len())
     }
 
@@ -155,12 +153,7 @@ impl ConsoleLog {
     /// Everything logged so far.
     #[must_use]
     pub fn output(&self) -> String {
-        let bytes = self
-            .buffer
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        String::from_utf8_lossy(&bytes).into_owned()
+        String::from_utf8_lossy(&lock(&self.buffer.0)).into_owned()
     }
 }
 
