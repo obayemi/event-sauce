@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use event_sauce_core::{CheckpointStore, Error, Position, Result};
+use event_sauce_core::{CheckpointStore, Error, EventFilter, EventLogEntry, Position, Result};
+use tracing::Instrument;
 
 use crate::{LeaseOutcome, PostgresProjection};
 
@@ -358,6 +359,11 @@ impl PostgresBackend {
     /// [`run_postgres_projection`](Self::run_postgres_projection) and
     /// [`run_under_lease`](Self::run_under_lease), which differ only in
     /// `checkpointing`. Returns the position reached.
+    ///
+    /// Each non-empty batch is applied inside one INFO `projection` span
+    /// carrying the projection name and the batch size, exported as
+    /// `projection.<NAME>`; an empty poll opens none, so an idle worker does
+    /// not flood a trace.
     async fn drain<P: PostgresProjection>(
         &self,
         projection: &mut P,
@@ -381,67 +387,98 @@ impl PostgresBackend {
             if batch.is_empty() {
                 break;
             }
+            let span = tracing::info_span!(
+                "projection",
+                projection = P::NAME,
+                events = batch.len(),
+                otel.name = %format_args!("projection.{}", P::NAME),
+            );
+            current_position = self
+                .apply_batch(
+                    projection,
+                    batch,
+                    current_position,
+                    &checkpointing,
+                    &mut renewal,
+                    &filter,
+                )
+                .instrument(span)
+                .await?;
+        }
 
-            let mut checkpointed_position = current_position;
-            for entry in batch {
-                current_position = entry.position;
+        Ok(current_position)
+    }
 
-                if let (
-                    Checkpointing::Fenced {
-                        worker_id,
-                        lease_duration,
-                    },
-                    Some(renewal),
-                ) = (&checkpointing, &mut renewal)
-                {
-                    if renewal.due() {
-                        self.checkpoint_store
-                            .renew_lease(P::NAME, worker_id, *lease_duration)
-                            .await?;
-                        renewal.renewed();
-                    }
+    /// Applies one fetched `batch` to `projection` from `current_position`
+    /// on, inside the `projection` span [`drain`](Self::drain) opens for it,
+    /// and returns the position reached.
+    async fn apply_batch<P: PostgresProjection>(
+        &self,
+        projection: &mut P,
+        batch: Vec<EventLogEntry>,
+        mut current_position: Position,
+        checkpointing: &Checkpointing<'_>,
+        renewal: &mut Option<LeaseRenewal>,
+        filter: &EventFilter,
+    ) -> Result<Position> {
+        let mut checkpointed_position = current_position;
+        for entry in batch {
+            current_position = entry.position;
+
+            if let (
+                Checkpointing::Fenced {
+                    worker_id,
+                    lease_duration,
+                },
+                Some(renewal),
+            ) = (checkpointing, &mut *renewal)
+            {
+                if renewal.due() {
+                    self.checkpoint_store
+                        .renew_lease(P::NAME, worker_id, *lease_duration)
+                        .await?;
+                    renewal.renewed();
                 }
-
-                if !filter.matches(&entry.envelope) {
-                    continue;
-                }
-
-                let mut tx = self.begin("projection").await?;
-                projection.handle(&entry.envelope, &mut tx).await?;
-
-                match &checkpointing {
-                    Checkpointing::Unfenced => {
-                        self.checkpoint_store
-                            .save_checkpoint_tx(&mut tx, P::NAME, current_position)
-                            .await?;
-                        tx.commit().await.map_err(|e| {
-                            Error::backend("Failed to commit projection transaction", e)
-                        })?;
-                    }
-                    Checkpointing::Fenced { worker_id, .. } => {
-                        self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
-                            .await?;
-                    }
-                }
-                checkpointed_position = current_position;
             }
 
-            if checkpointed_position != current_position {
-                match &checkpointing {
-                    Checkpointing::Unfenced => {
-                        self.checkpoint_store
-                            .save_checkpoint(P::NAME, current_position)
-                            .await?;
-                    }
-                    Checkpointing::Fenced { worker_id, .. } => {
-                        let tx = self.begin("projection").await?;
-                        self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
-                            .await?;
-                    }
+            if !filter.matches(&entry.envelope) {
+                continue;
+            }
+
+            let mut tx = self.begin("projection").await?;
+            projection.handle(&entry.envelope, &mut tx).await?;
+
+            match checkpointing {
+                Checkpointing::Unfenced => {
+                    self.checkpoint_store
+                        .save_checkpoint_tx(&mut tx, P::NAME, current_position)
+                        .await?;
+                    tx.commit().await.map_err(|e| {
+                        Error::backend("Failed to commit projection transaction", e)
+                    })?;
+                }
+                Checkpointing::Fenced { worker_id, .. } => {
+                    self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
+                        .await?;
+                }
+            }
+            checkpointed_position = current_position;
+        }
+
+        if checkpointed_position != current_position {
+            match checkpointing {
+                Checkpointing::Unfenced => {
+                    self.checkpoint_store
+                        .save_checkpoint(P::NAME, current_position)
+                        .await?;
+                }
+                Checkpointing::Fenced { worker_id, .. } => {
+                    let tx = self.begin("projection").await?;
+                    self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
+                        .await?;
                 }
             }
         }
-
         Ok(current_position)
     }
 }
@@ -474,6 +511,7 @@ mod tests {
 
     use crate::backend::tests::fixtures::{append_typed, create_test_envelope, start_test_db};
     use crate::PostgresEventStore;
+    use event_sauce_telemetry::testing::SpanLog;
 
     /// Counts every matched event in a postgres-backed table.
     struct CountingProjection {
@@ -580,6 +618,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(checkpoint, Some(Position::new(3)));
+    }
+
+    #[tokio::test]
+    async fn a_batch_applied_is_one_span_naming_the_projection() {
+        let (url, _database) = start_test_db().await;
+        let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
+        CountingProjection::migrate(backend.pool(), "event_sauce").await;
+        let store = backend.event_store();
+        for _ in 0..3 {
+            append_test_event(&store, AggregateVersion::initial()).await;
+        }
+        let mut projection = CountingProjection {
+            fail_after: None,
+            seen: 0,
+        };
+        let log = SpanLog::default();
+        let _guard = log.install();
+
+        backend
+            .run_postgres_projection(&mut projection)
+            .await
+            .unwrap();
+        backend
+            .run_postgres_projection(&mut projection)
+            .await
+            .unwrap();
+
+        let batches = log.named("projection");
+        assert_eq!(batches.len(), 1, "{:?}", log.spans());
+        assert_eq!(batches[0].fields["projection"], "CountingProjection");
+        assert_eq!(
+            batches[0].fields["otel.name"],
+            "projection.CountingProjection"
+        );
+        assert_eq!(batches[0].fields["events"], "3");
     }
 
     #[tokio::test]
