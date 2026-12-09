@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use event_sauce_core::{CheckpointStore, Error, EventFilter, EventLogEntry, Position, Result};
+use event_sauce_core::{CheckpointStore, Error, EventLogEntry, Position, Result};
 use tracing::Instrument;
 
 use crate::{LeaseOutcome, PostgresProjection};
@@ -393,93 +393,103 @@ impl PostgresBackend {
                 events = batch.len(),
                 otel.name = %format_args!("projection.{}", P::NAME),
             );
-            current_position = self
-                .apply_batch(
-                    projection,
-                    batch,
-                    current_position,
-                    &checkpointing,
-                    &mut renewal,
-                    &filter,
-                )
-                .instrument(span)
-                .await?;
+            current_position = async {
+                let mut position = current_position;
+                let mut checkpointed_position = position;
+                for entry in batch {
+                    position = entry.position;
+                    self.renew_lease_if_due(P::NAME, &checkpointing, &mut renewal)
+                        .await?;
+                    if filter.matches(&entry.envelope) {
+                        self.apply_entry(projection, &entry, &checkpointing).await?;
+                        checkpointed_position = position;
+                    }
+                }
+                if checkpointed_position != position {
+                    self.checkpoint_skipped(P::NAME, &checkpointing, position)
+                        .await?;
+                }
+                Ok::<_, Error>(position)
+            }
+            .instrument(span)
+            .await?;
         }
 
         Ok(current_position)
     }
 
-    /// Applies one fetched `batch` to `projection` from `current_position`
-    /// on, inside the `projection` span [`drain`](Self::drain) opens for it,
-    /// and returns the position reached.
-    async fn apply_batch<P: PostgresProjection>(
+    /// Renews the lease `checkpointing` is fenced on once `renewal` says it
+    /// is due; an unfenced drain holds no lease to renew.
+    async fn renew_lease_if_due(
         &self,
-        projection: &mut P,
-        batch: Vec<EventLogEntry>,
-        mut current_position: Position,
+        projection: &str,
         checkpointing: &Checkpointing<'_>,
         renewal: &mut Option<LeaseRenewal>,
-        filter: &EventFilter,
-    ) -> Result<Position> {
-        let mut checkpointed_position = current_position;
-        for entry in batch {
-            current_position = entry.position;
-
-            if let (
-                Checkpointing::Fenced {
-                    worker_id,
-                    lease_duration,
-                },
-                Some(renewal),
-            ) = (checkpointing, &mut *renewal)
-            {
-                if renewal.due() {
-                    self.checkpoint_store
-                        .renew_lease(P::NAME, worker_id, *lease_duration)
-                        .await?;
-                    renewal.renewed();
-                }
-            }
-
-            if !filter.matches(&entry.envelope) {
-                continue;
-            }
-
-            let mut tx = self.begin("projection").await?;
-            projection.handle(&entry.envelope, &mut tx).await?;
-
-            match checkpointing {
-                Checkpointing::Unfenced => {
-                    self.checkpoint_store
-                        .save_checkpoint_tx(&mut tx, P::NAME, current_position)
-                        .await?;
-                    tx.commit().await.map_err(|e| {
-                        Error::backend("Failed to commit projection transaction", e)
-                    })?;
-                }
-                Checkpointing::Fenced { worker_id, .. } => {
-                    self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
-                        .await?;
-                }
-            }
-            checkpointed_position = current_position;
-        }
-
-        if checkpointed_position != current_position {
-            match checkpointing {
-                Checkpointing::Unfenced => {
-                    self.checkpoint_store
-                        .save_checkpoint(P::NAME, current_position)
-                        .await?;
-                }
-                Checkpointing::Fenced { worker_id, .. } => {
-                    let tx = self.begin("projection").await?;
-                    self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
-                        .await?;
-                }
+    ) -> Result<()> {
+        if let (
+            Checkpointing::Fenced {
+                worker_id,
+                lease_duration,
+            },
+            Some(renewal),
+        ) = (checkpointing, renewal)
+        {
+            if renewal.due() {
+                self.checkpoint_store
+                    .renew_lease(projection, worker_id, *lease_duration)
+                    .await?;
+                renewal.renewed();
             }
         }
-        Ok(current_position)
+        Ok(())
+    }
+
+    /// Hands `entry` to `projection` and advances its checkpoint to the
+    /// entry's position in the same transaction.
+    async fn apply_entry<P: PostgresProjection>(
+        &self,
+        projection: &mut P,
+        entry: &EventLogEntry,
+        checkpointing: &Checkpointing<'_>,
+    ) -> Result<()> {
+        let mut tx = self.begin("projection").await?;
+        projection.handle(&entry.envelope, &mut tx).await?;
+        match checkpointing {
+            Checkpointing::Unfenced => {
+                self.checkpoint_store
+                    .save_checkpoint_tx(&mut tx, P::NAME, entry.position)
+                    .await?;
+                tx.commit()
+                    .await
+                    .map_err(|e| Error::backend("Failed to commit projection transaction", e))
+            }
+            Checkpointing::Fenced { worker_id, .. } => {
+                self.commit_fenced(tx, worker_id, &[(P::NAME, entry.position)])
+                    .await
+            }
+        }
+    }
+
+    /// Advances the checkpoint of `projection` to `position` past the
+    /// unmatched events that ended a batch, so they are not fetched again.
+    async fn checkpoint_skipped(
+        &self,
+        projection: &str,
+        checkpointing: &Checkpointing<'_>,
+        position: Position,
+    ) -> Result<()> {
+        match checkpointing {
+            Checkpointing::Unfenced => {
+                self.checkpoint_store
+                    .save_checkpoint(projection, position)
+                    .await
+            }
+            Checkpointing::Fenced { worker_id, .. } => {
+                let tx = self.begin("projection").await?;
+                self.commit_fenced(tx, worker_id, &[(projection, position)])
+                    .await
+            }
+        }
     }
 }
 
