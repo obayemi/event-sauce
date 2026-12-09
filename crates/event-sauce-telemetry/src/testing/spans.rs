@@ -47,15 +47,6 @@ impl SpanLog {
         tracing::subscriber::set_default(Registry::default().with(self.clone()))
     }
 
-    /// Forgets every span recorded so far and returns them.
-    #[must_use]
-    pub fn take(&self) -> Vec<RecordedSpan> {
-        std::mem::take(&mut *lock(&self.0))
-            .iter()
-            .map(|entry| lock(entry).clone())
-            .collect()
-    }
-
     /// Every span recorded so far, in the order it opened.
     #[must_use]
     pub fn spans(&self) -> Vec<RecordedSpan> {

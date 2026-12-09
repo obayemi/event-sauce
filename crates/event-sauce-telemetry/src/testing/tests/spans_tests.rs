@@ -53,15 +53,6 @@ fn named_keeps_only_the_spans_of_that_name() {
 }
 
 #[test]
-fn take_empties_the_log() {
-    let log = SpanLog::default();
-    let _guard = log.install();
-    let _span = tracing::info_span!("once");
-    assert_eq!(log.take().len(), 1);
-    assert!(log.spans().is_empty());
-}
-
-#[test]
 fn nothing_is_recorded_once_the_guard_drops() {
     let log = SpanLog::default();
     drop(log.install());
