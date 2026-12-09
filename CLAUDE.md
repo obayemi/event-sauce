@@ -454,6 +454,12 @@ operation over several aggregates is a `UnitOfWorkCommand` (see
   the JSON API on the same `AuthLayer` keeps its `401`. A redirect target that
   comes from a request is a `ReturnTo`, never a `String`: it refuses `//host`,
   schemes, `\` and control characters
+- Telemetry comes from `event-sauce-telemetry` (see `docs/telemetry.md`):
+  wrap the store in `Traced`, never hand-write store spans; a span or a log
+  field carries ids, names, kinds and counts only, never a token, a secret,
+  a cookie, a header, a raw URL (name a request by its route), a payload
+  or a prompt; and a test asserts spans with `SpanLog` or
+  `InMemoryTelemetry`, never with a hand-made layer
 - New examples declare every facade feature they need in `required-features`,
   so they build with `--no-default-features`
 
@@ -528,6 +534,7 @@ crates/
 ├── event-sauce-macros/              # Proc macros (#[aggregate], #[derive(AggregateId)], ...)
 ├── event-sauce-auth/                # User aggregates, credentials, login, login stores, user cache
 ├── event-sauce-axum/                # axum integration: correlation, extractors, sealed axum-login backend, app builder
+├── event-sauce-telemetry/           # OTLP export of traces and logs, trace propagation, redaction, span test capture
 ├── event-sauce-macro-surface-test/  # Checks the macros expand through the facade alone
 └── event-sauce/                     # Facade crate, re-exports everything behind features
 vendor/
@@ -546,6 +553,11 @@ vendor/
 - `event-sauce-axum` is the integration crate: `event-sauce-core` always,
   `event-sauce-auth` behind `login`, `event-sauce-postgres` behind `app`. It
   is the only non-facade crate allowed to depend on a backend
+- `event-sauce-telemetry` depends on no event-sauce crate: OpenTelemetry
+  stays out of the others. `event-sauce-axum` takes it behind `otel`, and the
+  other crates only as a dev-dependency (its `testing` feature). The spans
+  themselves (`Traced`, the projection runner, the request span) need
+  `tracing` only
 - `event-sauce` depends on: All crates (re-exports, each behind a feature)
 - `vendor/` holds standalone, unpublished (`publish = false`) libraries that
   are not about event sourcing. They are workspace members, and crates may
@@ -786,9 +798,9 @@ The CI pipeline (`.github/workflows/ci.yml`) runs on pushes and PRs against
 9. **Core Feature Combinations** — `event-sauce-core` with each combination of
    `event-sourcing` / `state-store`, plus `commands`, `commands,state-store`,
    `commands,event-sourcing` and `unit-of-work`
-10. **Auth and axum Feature Combinations** — `event-sauce-auth`,
-    `event-sauce-axum` and the `event-sauce` facade with each of their
-    features alone and none by default
+10. **Auth, axum and telemetry Feature Combinations** — `event-sauce-auth`,
+    `event-sauce-axum`, `event-sauce-telemetry` and the `event-sauce` facade
+    with each of their features alone and none by default
 
 PostgreSQL and Redis tests share one testcontainers server of each per test
 binary (`testcontainers-shared`), each test getting its own database on it,

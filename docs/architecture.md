@@ -228,7 +228,7 @@ feature (see [auth.md](auth.md)):
 axum and tower integration, behind the facade's `axum`, `axum-login` and
 `axum-app` features (see [axum.md](axum.md)):
 
-- **CorrelationLayer** - Runs each request in an event context carrying its request id
+- **CorrelationLayer** - Runs each request in an event context carrying its request id, inside an `HTTP request` span named by its route
 - **Store / Repo / UnitOfWork** - Extractors over the application state
 - **Found / Authorized** - Read-only loading of the aggregate a path names, with an `Access` policy deciding who may reach it
 - **StoreError / LoginError** - Error responses with the right status and no detail
@@ -237,12 +237,25 @@ axum and tower integration, behind the facade's `axum`, `axum-login` and
 - **LoginRedirect / ReturnTo** - Browser redirect to the login page, with a same-origin return target
 - **EventSauceApp** - The Postgres stack wired in one builder
 
+### event-sauce-telemetry
+
+OpenTelemetry for event-sauce applications, behind the facade's `telemetry`
+feature (see [telemetry.md](telemetry.md)). It depends on no other
+event-sauce crate: the spans it exports (`Traced` in the core, the
+projection runner, the request span) need `tracing` only.
+
+- **init / Telemetry** - Console log plus OTLP export of traces and logs over HTTP protobuf, configured by the `OTEL_*` variables
+- **propagation** - `inject` and `join` carry a trace across processes in a string map
+- **redact** - Keeps the raw URL of a request out of exported spans, log records and the console
+- **testing** - `SpanLog`, `InMemoryTelemetry` and `ConsoleLog` for asserting what an application traces and logs
+
 ### event-sauce (facade)
 
 The single **event-sauce** dependency downstream crates take (none of the
 sibling crates appear in a caller's `Cargo.toml`). It re-exports the core
 surface at its root, the backends as `event_sauce::{memory, postgres}`, the
-login and web crates as `event_sauce::{auth, axum}`, and
+login and web crates as `event_sauce::{auth, axum}`, the telemetry crate as
+`event_sauce::telemetry`, and
 the AES-256-GCM provider alongside the traits it implements in
 `event_sauce::crypto`. The derive macros resolve their generated paths to
 whichever of `event-sauce` or `event-sauce-core` a crate depends on:

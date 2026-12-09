@@ -10,6 +10,14 @@ explicitly rather than gated behind a major version bump.
 
 ### Breaking Changes
 
+- **The request span of `CorrelationLayer` is `HTTP request`.** The
+  `request` span it opened with the `tracing` feature is now an
+  `HTTP request` server span named `<METHOD> <route>` by the matched route,
+  carrying `http.request.method`, `http.route`,
+  `http.response.status_code` and `request_id`, and marked as failed on a
+  `5xx`. A filter or a test that names the `request` span names
+  `HTTP request` instead. The `tracing` feature now turns on axum's
+  `matched-path`.
 - **Policy causation merges into events that carry metadata.** An event
   recorded with `apply_with_metadata` used to keep its metadata untouched
   when a policy committed it, so it lost the cascade tracking. It now
@@ -207,6 +215,25 @@ explicitly rather than gated behind a major version bump.
 
 ### Added
 
+- New crate `event-sauce-telemetry` (facade feature `telemetry`, re-exported
+  as `event_sauce::telemetry`): with its `export` feature, `init` installs
+  the console log and, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, an OTLP
+  export of traces and logs over HTTP protobuf with the W3C propagator;
+  `Telemetry` (`from_env`, `with_exporters`, `layer`, `force_flush`,
+  `shutdown`), `console_layer` and `install` are its pieces.
+  `propagation::{inject, join}` carry a trace across processes in a string
+  map. `redact::{RedactingProcessor, RedactingLogProcessor, ConsoleFields}`
+  keep the raw URL of a request out of exported spans, log records and the
+  console. Its `testing` feature brings `SpanLog`, `InMemoryTelemetry`,
+  `ConsoleLog` and `attribute`. See `docs/telemetry.md`.
+- `Traced<S>` (`event-sauce-core`, `event-sourcing`) wraps an `EventStore`
+  or a `TransactionalStore` and opens an `event_store.<operation>` span per
+  call a request makes, and a `uow.commit` span per atomic commit, with
+  aggregate types and counts only.
+- The Postgres projection runner opens a `projection` span per non-empty
+  batch it applies, exported as `projection.<NAME>`.
+- `event-sauce-axum` gains an `otel` feature: the `HTTP request` span joins
+  the trace of an incoming `traceparent`.
 - `event-sauce-auth` gains an `oauth` feature (facade feature `auth-oauth`):
   `OAuthProvider` sends the browser to a consent page and turns the code it
   comes back with into the `FederatedAccount` the provider vouches for, with

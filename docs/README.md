@@ -35,6 +35,7 @@ events.
 
 - **[PostgreSQL Production Setup](postgres-production.md)** - Complete guide to deploying with PostgreSQL (connection pooling, snapshots, HA, monitoring)
 - **[Privacy & Crypto-Shredding](privacy.md)** - GDPR-style encryption for encrypted aggregates with right-to-be-forgotten support
+- **[Telemetry](telemetry.md)** - Store, projection and request spans, OTLP export of traces and logs, trace propagation across processes, and redaction
 
 ## Guides
 

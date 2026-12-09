@@ -45,6 +45,7 @@ read models kept up to date from the very events your aggregates emit.
 - 🔗 **Units of Work**: atomic commits across event-sourced and state-stored aggregates with `UnitOfWorkStore`, backed by the in-memory and Postgres `TransactionalStore` (`unit-of-work` feature)
 - 🔑 **Pluggable Auth**: credentials live inside the user aggregate (`#[aggregate(user)]`, `Identity<C>`), logins resolve through claims and run as typestate processes (password, federated, TOTP or any steps you name) that cannot open a session before the last one (`auth` feature)
 - 🌐 **axum Integration**: request-id correlation, `Store`/`Repo`/`Found`/`Authorized` extractors, `StoreError` and `LoginError` responses with the right status and no detail, login sessions that open only from a finished login and end on credential change, an `Acting` command context built from the logged-in user, a `LoginRedirect` layer and a validated `ReturnTo` for HTML apps, and a one-builder Postgres app (`axum`, `axum-login` and `axum-app` features)
+- 🔭 **Telemetry**: `tracing` spans for store calls (`Traced`), projection batches and requests (named by route), exported with the logs inside them to an OpenTelemetry collector over OTLP, trace context carried across processes, and the raw URL of a request kept out of every export and console line (`telemetry` feature)
 - 🗄️ **Multiple Backends**: PostgreSQL, in-memory
 - 🧪 **Testing First-Class**: In-memory backend for fast tests; 🚀 latest stable dependencies (Tokio 1.48, SQLx 0.8); strict TDD with property-based testing
 
@@ -484,6 +485,7 @@ use event_sauce::crypto::Aes256GcmProvider;
 - `crypto` - Encryption support (AES-256-GCM provider, key stores); implies `event-sourcing`; turns on encryption in whichever backends are enabled
 - `auth` - Credentials, login methods and typestate logins for user aggregates, as `event_sauce::auth` (with `auth-postgres`, `auth-moka`, `auth-redis`, `auth-oauth`, `auth-reset` and `auth-totp` for its optional parts)
 - `axum` - Correlation layer, `Store`/`Repo`/`UnitOfWork`/`Found` extractors, `StoreError` and `ReturnTo`, as `event_sauce::axum`; `axum-throttle` adds `LoginThrottles`, `Throttled` and `ClientAddr` for sign-in delays that never lock anyone out, `axum-totp` adds the TOTP code step of a login (`TotpChallenge`) and of a change of settings (`TotpProof`), `axum-reset` adds the password reset by emailed link (`PasswordReset`), `axum-oauth` adds the OAuth sign-in, link and claim (`OAuthSignIn`), `axum-login` adds `AuthLayer`, `AuthSession`, `PendingLogin`, `LoginStep`, `LoginError`, `LoginRedirect`, `Authorized`, `Acting` with `FromUser` and the user extractors (implies `auth`), `axum-app` adds the Postgres app builder (implies `postgres`)
+- `telemetry` - OTLP export of traces and logs, trace propagation and redaction, as `event_sauce::telemetry`; with `axum`, the request span joins an incoming `traceparent` (see [docs/telemetry.md](docs/telemetry.md))
 - `full` - All features enabled
 
 The event-driven domain layer (aggregates, events, commands, the `Repository`

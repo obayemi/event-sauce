@@ -11,6 +11,7 @@ The Event Store is the persistence layer in event-sauce that stores and retrieve
 5. [Usage Patterns](#usage-patterns)
 6. [Best Practices](#best-practices)
 7. [Advanced Topics](#advanced-topics)
+8. [Tracing store calls](#tracing-store-calls)
 
 ## Overview
 
@@ -789,6 +790,13 @@ impl<S: EventStore> EventStore for MetricsEventStore<S> {
     // ... other methods with metrics
 }
 ```
+
+## Tracing store calls
+
+Wrap a store in `Traced` to open a `tracing` span per call a request makes
+(`event_store.append`, `event_store.load_stream`, ...), carrying aggregate
+types and counts only; the polling reads of a worker stay untraced. See the
+[telemetry guide](telemetry.md).
 
 ## Summary
 
