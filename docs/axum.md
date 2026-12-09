@@ -103,8 +103,13 @@ For each request the layer:
   every event committed while serving the request is stored with it (see the
   [event context guide](event-context.md));
 - echoes the id in the response header;
-- opens a `request` tracing span when the `tracing` feature is on (the
-  default).
+- opens an `HTTP request` span when the `tracing` feature is on (the
+  default): named `GET /orders/{id}` by the route the request matched, never
+  by its raw path, it carries `http.request.method`, `http.route`,
+  `request_id` and `http.response.status_code`, and is marked as failed on a
+  `5xx` only. Add the layer with `Router::layer` so it sees the route; with
+  the `otel` feature an incoming `traceparent` joins its trace (see the
+  [telemetry guide](telemetry.md)).
 
 **Spawned tasks do not inherit the context.** The event context is a stack
 re-entered on every poll of the request future, so a `tokio::spawn` in a
@@ -1030,7 +1035,8 @@ Postgres container, so they need Docker.
 
 | `event-sauce-axum` feature | Facade feature | Adds |
 |---|---|---|
-| `tracing` (default) | `axum` | the `request` tracing span |
+| `tracing` (default) | `axum` | the `HTTP request` span |
+| `otel` | `telemetry` (with `axum`) | the `HTTP request` span joins an incoming `traceparent`; implies `tracing` |
 | `login` (default) | `axum-login` | `AuthLayer`, `AuthSession`, `PendingLogin`, `LoginStep`, `LoginError`, `LoginRedirect`, `Authorized`, `Acting`, `FromUser`, user extractors |
 | `throttle` (default) | `axum-throttle` | `LoginThrottles`, `Backoff`, `Throttle`, `Throttled`, `ClientAddr`, `ClientIpSource` |
 | `totp` | `axum-totp` | `TotpChallenge`, `TotpProof`, `Pages`, `TotpLoginPages`; implies `login` and `throttle` |

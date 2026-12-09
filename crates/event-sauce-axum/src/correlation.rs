@@ -6,7 +6,7 @@ use event_sauce_core::{event_context, WithEventContext, WithEventContextExt};
 use http::{HeaderName, HeaderValue, Request, Response};
 use tower::{Layer, Service};
 #[cfg(feature = "tracing")]
-use tracing::{info_span, instrument::Instrumented, Instrument};
+use tracing::{instrument::Instrumented, Instrument};
 
 use crate::RequestId;
 
@@ -28,8 +28,14 @@ type Scoped<F> = WithEventContext<F>;
 ///   [`EventContext`](event_sauce_core::EventContext) whose correlation id is
 ///   that id, so every event committed while serving the request is stored
 ///   with it;
-/// - opens a `request` tracing span carrying the id (feature `tracing`, on by
-///   default);
+/// - opens an INFO `HTTP request` span (feature `tracing`, on by default)
+///   named `<METHOD> <route>` by the route the request matched, never by
+///   its raw path, carrying the method, the route, the request id and the
+///   response status, and marked as failed on a server error; with the
+///   `otel` feature, an incoming `traceparent` makes it join that trace;
+///   the route is known when the layer is added with `Router::layer`, while
+///   around a whole router served as one service the span is named by the
+///   method alone;
 /// - sets the header on the response to that id.
 ///
 /// The event context follows the request future across `.await` points and
@@ -120,12 +126,14 @@ where
             .and_then(|value| value.to_str().ok())
             .and_then(RequestId::parse)
             .unwrap_or_else(RequestId::generate);
+        #[cfg(feature = "tracing")]
+        let span = crate::request_span::open(&req, &id);
         let future = self
             .inner
             .call(req)
             .with_event_context(event_context!(root, correlation_id = id.as_str()));
         #[cfg(feature = "tracing")]
-        let future = future.instrument(info_span!("request", request_id = %id));
+        let future = future.instrument(span);
         ResponseFuture {
             inner: future,
             echo: (self.header.clone(), id.to_header_value()),
@@ -148,11 +156,14 @@ where
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
-        Pin::new(&mut this.inner).poll(cx).map_ok(|mut response| {
+        let outcome = std::task::ready!(Pin::new(&mut this.inner).poll(cx));
+        #[cfg(feature = "tracing")]
+        crate::request_span::record(this.inner.span(), &outcome);
+        Poll::Ready(outcome.map(|mut response| {
             let (name, value) = this.echo.clone();
             response.headers_mut().insert(name, value);
             response
-        })
+        }))
     }
 }
 

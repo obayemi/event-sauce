@@ -38,7 +38,8 @@ reset = [
 ]
 throttle = ["axum/tokio"]
 totp = ["login", "throttle", "event-sauce-auth/totp", "dep:secrecy"]
-tracing = ["dep:tracing"]
+otel = ["tracing", "dep:event-sauce-telemetry", "dep:opentelemetry"]
+tracing = ["dep:tracing", "axum/matched-path"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
@@ -48,7 +49,9 @@ chrono = { workspace = true, optional = true }
 event-sauce-auth = { path = "../event-sauce-auth", version = "0.1.0", default-features = false, optional = true }
 event-sauce-core = { path = "../event-sauce-core", version = "0.1.0", default-features = false, features = ["event-sourcing", "unit-of-work"] }
 event-sauce-postgres = { path = "../event-sauce-postgres", version = "0.1.0", features = ["unit-of-work"], optional = true }
+event-sauce-telemetry = { path = "../event-sauce-telemetry", version = "0.1.0", optional = true }
 http.workspace = true
+opentelemetry = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 secrecy = { workspace = true, optional = true }
 serde.workspace = true
@@ -68,6 +71,8 @@ chrono.workspace = true
 event-sauce-auth = { path = "../event-sauce-auth", version = "0.1.0", features = ["argon2", "moka", "oauth", "reset", "totp"] }
 event-sauce-memory = { path = "../event-sauce-memory", version = "0.1.0", features = ["unit-of-work"] }
 event-sauce-postgres = { path = "../event-sauce-postgres", version = "0.1.0", features = ["unit-of-work"] }
+event-sauce-telemetry = { path = "../event-sauce-telemetry", version = "0.1.0", features = ["testing"] }
+opentelemetry.workspace = true
 futures.workspace = true
 proptest.workspace = true
 secrecy.workspace = true

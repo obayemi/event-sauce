@@ -4,7 +4,10 @@
 //!
 //! - [`CorrelationLayer`] runs every request inside an event context
 //!   carrying its request id, so each event committed while serving the
-//!   request is stored with that id as its correlation id.
+//!   request is stored with that id as its correlation id, and with the
+//!   `tracing` feature traces the request in an `HTTP request` span named by
+//!   its route; the `otel` feature joins the trace of an incoming
+//!   `traceparent`.
 //! - [`Store`], [`Repo`] and [`UnitOfWork`] are extractors over the
 //!   application state: there is no registry, a repository is built per
 //!   request from the shared store.
@@ -80,6 +83,8 @@ mod oauth;
 mod pages;
 mod repo;
 mod request_id;
+#[cfg(feature = "tracing")]
+mod request_span;
 #[cfg(feature = "reset")]
 mod reset;
 mod return_to;

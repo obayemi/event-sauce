@@ -103,3 +103,11 @@ async fn a_header_name_built_at_runtime_is_accepted() {
     let response = call(CorrelationLayer::header(name), Some(("x-trace-id", "t-1"))).await;
     assert_eq!(echoed(&response, "x-trace-id"), "t-1");
 }
+
+#[cfg(feature = "tracing")]
+#[path = "correlation_tests/spans.rs"]
+mod spans;
+
+#[cfg(feature = "otel")]
+#[path = "correlation_tests/export.rs"]
+mod export;
