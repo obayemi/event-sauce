@@ -27,6 +27,8 @@ async fn request_span(app: Router, uri: &str) -> (SpanLog, StatusCode) {
     let request = Request::builder()
         .uri(uri)
         .header("x-request-id", "req-7")
+        .header("authorization", "Bearer s3cret")
+        .header("cookie", "session=s3cret")
         .body(axum::body::Body::empty())
         .unwrap();
     let status = app.oneshot(request).await.unwrap().status();

@@ -44,7 +44,11 @@ async fn a_request_without_traceparent_starts_a_trace() {
 
 #[tokio::test]
 async fn the_exported_request_is_a_server_span_named_by_its_route_without_secrets() {
-    let telemetry = get_order(&[]).await;
+    let telemetry = get_order(&[
+        ("authorization", "Bearer s3cret"),
+        ("cookie", "session=s3cret"),
+    ])
+    .await;
     let spans = telemetry.spans();
     assert_eq!(spans[0].name, "GET /orders/{id}");
     assert_eq!(spans[0].span_kind, SpanKind::Server);
