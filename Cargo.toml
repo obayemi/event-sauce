@@ -59,6 +59,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false }
 opentelemetry = { version = "0.33.1", default-features = false, features = ["trace", "logs"] }
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace", "logs"] }
 tracing-opentelemetry = { version = "0.34.0", default-features = false }
+opentelemetry-appender-tracing = { version = "0.33.1", default-features = false }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["trace", "logs", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
 
 # Testing (latest stable)
 proptest = "1.9.0"

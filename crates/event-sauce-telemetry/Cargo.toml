@@ -12,14 +12,24 @@ categories = ["development-tools::debugging", "asynchronous"]
 
 [features]
 default = []
-testing = []
+export = ["dep:opentelemetry-otlp", "dep:thiserror"]
+testing = ["opentelemetry_sdk/testing"]
 
 [dependencies]
 opentelemetry.workspace = true
+opentelemetry-appender-tracing.workspace = true
+opentelemetry-otlp = { workspace = true, optional = true }
 opentelemetry_sdk.workspace = true
+thiserror = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt"] }
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
-tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "registry", "std"] }
 
 [dev-dependencies]
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+
+[[test]]
+name = "otlp_export"
+required-features = ["export"]
