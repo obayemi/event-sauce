@@ -94,13 +94,13 @@ impl<S> Traced<S> {
 
 /// A stream polled inside `span`, so the work it does lazily is attributed
 /// to the span.
-pub(crate) struct InSpan<St> {
+struct InSpan<St> {
     span: Span,
     inner: Pin<Box<St>>,
 }
 
 impl<St> InSpan<St> {
-    pub(crate) fn new(span: Span, inner: St) -> Self {
+    fn new(span: Span, inner: St) -> Self {
         Self {
             span,
             inner: Box::pin(inner),
