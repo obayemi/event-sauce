@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use opentelemetry::{KeyValue, Value};
+use opentelemetry::Value;
 use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLogRecord};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SpanData};
 use tracing::subscriber::DefaultGuard;
@@ -12,6 +12,7 @@ use tracing_subscriber::layer::SubscriberExt as _;
 
 use super::lock;
 use crate::propagation::install_propagator;
+use crate::redact::value_of;
 use crate::Telemetry;
 
 /// Exports every span and log record of the current thread to memory, through
@@ -99,10 +100,7 @@ impl InMemoryTelemetry {
 /// The value of the attribute `key` of `span`.
 #[must_use]
 pub fn attribute(span: &SpanData, key: &str) -> Option<Value> {
-    span.attributes
-        .iter()
-        .find(|KeyValue { key: k, .. }| k.as_str() == key)
-        .map(|attribute| attribute.value.clone())
+    value_of(&span.attributes, key)
 }
 
 #[derive(Debug, Clone, Default)]

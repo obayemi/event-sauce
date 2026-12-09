@@ -28,7 +28,7 @@ fn the_query_is_dropped_and_the_path_becomes_the_route() {
         kv(QUERY, "code=s3cret"),
         kv("other", "kept"),
     ];
-    redact(&mut attributes);
+    redact_span_attributes(&mut attributes);
     assert_eq!(keys(&attributes), [ROUTE, "other", PATH]);
     assert_eq!(attributes[2].value.as_str(), "/calendar/{token}");
 }
@@ -36,7 +36,7 @@ fn the_query_is_dropped_and_the_path_becomes_the_route() {
 #[test]
 fn the_path_is_dropped_when_no_route_matched() {
     let mut attributes = vec![kv(PATH, "/nowhere/s3cret")];
-    redact(&mut attributes);
+    redact_span_attributes(&mut attributes);
     assert!(attributes.is_empty());
 }
 
@@ -46,7 +46,7 @@ fn every_raw_url_field_is_dropped() {
         .iter()
         .map(|field| kv(field, "https://host/s3cret?token=s3cret"))
         .collect();
-    redact(&mut attributes);
+    redact_span_attributes(&mut attributes);
     assert!(attributes.is_empty(), "{attributes:?}");
 }
 

@@ -10,7 +10,7 @@ use std::fmt::{self, Debug};
 use std::time::Duration;
 
 use opentelemetry::logs::{LogRecord as _, Logger as _, LoggerProvider as _};
-use opentelemetry::{Context, KeyValue};
+use opentelemetry::{Context, KeyValue, Value};
 use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::{LogProcessor, SdkLogRecord, SdkLogger, SdkLoggerProvider};
 use opentelemetry_sdk::trace::{Span, SpanData, SpanProcessor};
@@ -32,12 +32,21 @@ fn is_url_field(key: &str) -> bool {
     URL_FIELDS.contains(&key)
 }
 
-fn redact(attributes: &mut Vec<KeyValue>) {
-    let route = attributes
-        .iter()
-        .find(|attribute| attribute.key.as_str() == ROUTE)
-        .map(|attribute| attribute.value.clone());
+fn drop_url_fields(attributes: &mut Vec<KeyValue>) {
     attributes.retain(|attribute| !is_url_field(attribute.key.as_str()));
+}
+
+/// The value of the attribute `key` among `attributes`.
+pub(crate) fn value_of(attributes: &[KeyValue], key: &str) -> Option<Value> {
+    attributes
+        .iter()
+        .find(|attribute| attribute.key.as_str() == key)
+        .map(|attribute| attribute.value.clone())
+}
+
+fn redact_span_attributes(attributes: &mut Vec<KeyValue>) {
+    let route = value_of(attributes, ROUTE);
+    drop_url_fields(attributes);
     if let Some(route) = route {
         attributes.push(KeyValue::new(PATH, route));
     }
@@ -66,11 +75,9 @@ impl<P: SpanProcessor> SpanProcessor for RedactingProcessor<P> {
     }
 
     fn on_end(&self, mut span: SpanData) {
-        redact(&mut span.attributes);
+        redact_span_attributes(&mut span.attributes);
         for event in &mut span.events.events {
-            event
-                .attributes
-                .retain(|attribute| !is_url_field(attribute.key.as_str()));
+            drop_url_fields(&mut event.attributes);
         }
         self.next.on_end(span);
     }
