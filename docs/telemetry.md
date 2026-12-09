@@ -117,7 +117,8 @@ way.
 The path and the query of a request hold reset, invite and calendar tokens,
 OAuth codes and search text. Whatever instrumentation recorded them, the
 fields of `redact::URL_FIELDS` (`url.path`, `url.query`, `url.full`,
-`http.target`, `http.url`) never leave the process:
+`url.original`, `url.fragment`, `http.target`, `http.url`, and the `uri`
+of tower-http's `TraceLayer`) never leave the process:
 
 - `RedactingProcessor` drops them from every exported span and from the
   events inside it, and puts the `http.route` template back as `url.path`;

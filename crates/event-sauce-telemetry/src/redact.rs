@@ -26,7 +26,16 @@ const ROUTE: &str = "http.route";
 
 /// The fields that hold a raw URL, or a part of one that may carry a secret:
 /// neither the export nor the console log carries them.
-pub const URL_FIELDS: [&str; 5] = [PATH, QUERY, "url.full", "http.target", "http.url"];
+pub const URL_FIELDS: [&str; 8] = [
+    PATH,
+    QUERY,
+    "url.full",
+    "url.original",
+    "url.fragment",
+    "http.target",
+    "http.url",
+    "uri",
+];
 
 fn is_url_field(key: &str) -> bool {
     URL_FIELDS.contains(&key)

@@ -240,3 +240,31 @@ fn the_console_log_leaves_the_raw_url_out() {
     assert!(!output.contains("s3cret"), "{output}");
     assert!(!output.contains("url."), "{output}");
 }
+
+#[test]
+fn the_raw_url_fields_of_common_instrumentation_are_dropped() {
+    let mut attributes = vec![
+        kv("uri", "/reset/s3cret?token=s3cret"),
+        kv("url.original", "/reset/s3cret"),
+        kv("url.fragment", "token=s3cret"),
+    ];
+    redact_span_attributes(&mut attributes);
+    assert!(attributes.is_empty(), "{attributes:?}");
+}
+
+#[test]
+fn the_console_log_leaves_a_request_uri_out() {
+    let buffer = Buffer::default();
+    let layer = tracing_subscriber::fmt::layer()
+        .fmt_fields(ConsoleFields)
+        .with_writer(buffer.clone())
+        .with_ansi(false);
+    let subscriber = tracing_subscriber::registry().with(layer);
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info_span!("request", uri = "/reset/s3cret?token=s3cret")
+            .in_scope(|| tracing::info!("served"));
+    });
+    let output = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+    assert!(output.contains("served"), "{output}");
+    assert!(!output.contains("s3cret"), "{output}");
+}
