@@ -15,7 +15,10 @@ default = []
 testing = []
 
 [dependencies]
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
 tracing.workspace = true
-tracing-subscriber = { workspace = true, features = ["registry", "std"] }
+tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
 
 [dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
