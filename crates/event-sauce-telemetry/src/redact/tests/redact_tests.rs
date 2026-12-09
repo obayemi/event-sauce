@@ -1,15 +1,18 @@
 use std::sync::{Arc, Mutex};
 
-use opentelemetry::logs::{AnyValue, Severity};
+use opentelemetry::logs::{AnyValue, LogRecord as _, Logger as _, LoggerProvider as _, Severity};
 use opentelemetry::trace::{
     Span as _, SpanId, TraceFlags, TraceId, Tracer as _, TracerProvider as _,
 };
 use opentelemetry::{Key, KeyValue};
-use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider, SimpleLogProcessor};
+use opentelemetry_sdk::logs::{
+    InMemoryLogExporter, SdkLogRecord, SdkLoggerProvider, SimpleLogProcessor,
+};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SimpleSpanProcessor};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 
+use super::spans::redact_span_attributes;
 use super::*;
 
 fn kv(key: &'static str, value: &'static str) -> KeyValue {
