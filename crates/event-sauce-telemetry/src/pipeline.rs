@@ -85,10 +85,9 @@ impl Telemetry {
     where
         S: Subscriber + for<'span> LookupSpan<'span>,
     {
-        let logs = EXPORTER_TARGETS.iter().fold(
-            Targets::new().with_default(LevelFilter::INFO),
-            |targets, target| targets.with_target(*target, LevelFilter::OFF),
-        );
+        let logs = Targets::new()
+            .with_default(LevelFilter::INFO)
+            .with_targets(EXPORTER_TARGETS.map(|target| (target, LevelFilter::OFF)));
         tracing_opentelemetry::layer()
             .with_tracer(self.tracer.tracer(TRACER_NAME))
             .with_filter(LevelFilter::INFO)
