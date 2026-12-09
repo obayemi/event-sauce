@@ -28,15 +28,16 @@ type Scoped<F> = WithEventContext<F>;
 ///   [`EventContext`](event_sauce_core::EventContext) whose correlation id is
 ///   that id, so every event committed while serving the request is stored
 ///   with it;
-/// - opens an INFO `HTTP request` span (feature `tracing`, on by default)
-///   named `<METHOD> <route>` by the route the request matched, never by
-///   its raw path, carrying the method, the route, the request id and the
-///   response status, and marked as failed on a server error; with the
-///   `otel` feature, an incoming `traceparent` makes it join that trace;
-///   the route is known when the layer is added with `Router::layer`, while
-///   around a whole router served as one service the span is named by the
-///   method alone;
+/// - opens an INFO `HTTP request` span (feature `tracing`, on by default),
+///   named by the route the request matched, never by its raw path;
 /// - sets the header on the response to that id.
+///
+/// The `HTTP request` span is named `<METHOD> <route>` and carries the
+/// method, the route, the request id and the response status; a server
+/// error marks it failed. The route is known when the layer is added with
+/// `Router::layer`; around a whole router served as one service, the span
+/// is named by the method alone. With the `otel` feature, an incoming
+/// `traceparent` makes the span join that trace.
 ///
 /// The event context follows the request future across `.await` points and
 /// threads, but a task spawned by a handler starts without it. Hand the

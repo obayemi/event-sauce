@@ -87,7 +87,10 @@ if let Some(telemetry) = telemetry {
 
 A process that assembles its own subscriber takes the pieces instead:
 `Telemetry::from_env` (or `Telemetry::with_exporters` over any exporter),
-`Telemetry::layer`, `console_layer` and `install`.
+`Telemetry::layer`, `console_layer` and `install`. `install` registers the
+W3C propagator; a subscriber built without it calls
+`propagation::install_propagator`, or `inject` returns an empty map and
+`join` does nothing.
 
 ## Joining a trace across processes
 

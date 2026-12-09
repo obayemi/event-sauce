@@ -221,8 +221,8 @@ explicitly rather than gated behind a major version bump.
   export of traces and logs over HTTP protobuf with the W3C propagator;
   `Telemetry` (`from_env`, `with_exporters`, `layer`, `force_flush`,
   `shutdown`), `console_layer` and `install` are its pieces.
-  `propagation::{inject, join}` carry a trace across processes in a string
-  map. `redact::{RedactingProcessor, RedactingLogProcessor, ConsoleFields}`
+  `propagation::{inject, join, install_propagator}` carry a trace across
+  processes in a string map. `redact::{RedactingProcessor, RedactingLogProcessor, ConsoleFields}`
   keep the raw URL of a request out of exported spans, log records and the
   console. Its `testing` feature brings `SpanLog`, `InMemoryTelemetry`,
   `ConsoleLog` and `attribute`. See `docs/telemetry.md`.

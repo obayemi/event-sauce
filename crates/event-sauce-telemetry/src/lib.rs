@@ -12,6 +12,8 @@
 //! - The pieces of [`init`] are public for a process that assembles its own
 //!   subscriber: [`Telemetry`] (its [`Telemetry::layer`], over any exporter
 //!   with [`Telemetry::with_exporters`]), [`console_layer`] and [`install`].
+//!   A subscriber built without [`install`] calls
+//!   [`propagation::install_propagator`] to carry traces.
 //! - [`redact`] keeps the raw URL of a request, where tokens and codes
 //!   live, out of exported spans and log records
 //!   ([`redact::RedactingProcessor`], [`redact::RedactingLogProcessor`]) and
