@@ -31,7 +31,10 @@ pub(crate) fn open<B>(request: &Request<B>, id: &RequestId) -> Span {
         request_id = %id,
     );
     #[cfg(feature = "otel")]
-    event_sauce_telemetry::propagation::join(&span, &HeaderCarrier(request.headers()));
+    event_sauce_telemetry::propagation::join(
+        &span,
+        &opentelemetry_http::HeaderExtractor(request.headers()),
+    );
     span
 }
 
@@ -51,19 +54,5 @@ pub(crate) fn record<R, E>(span: &Span, outcome: &Result<Response<R>, E>) {
     };
     if failed {
         span.record("otel.status_code", "ERROR");
-    }
-}
-
-#[cfg(feature = "otel")]
-struct HeaderCarrier<'a>(&'a http::HeaderMap);
-
-#[cfg(feature = "otel")]
-impl opentelemetry::propagation::Extractor for HeaderCarrier<'_> {
-    fn get(&self, key: &str) -> Option<&str> {
-        self.0.get(key).and_then(|value| value.to_str().ok())
-    }
-
-    fn keys(&self) -> Vec<&str> {
-        self.0.keys().map(http::HeaderName::as_str).collect()
     }
 }

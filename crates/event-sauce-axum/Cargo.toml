@@ -38,7 +38,7 @@ reset = [
 ]
 throttle = ["axum/tokio"]
 totp = ["login", "throttle", "event-sauce-auth/totp", "dep:secrecy"]
-otel = ["tracing", "dep:event-sauce-telemetry", "dep:opentelemetry"]
+otel = ["tracing", "dep:event-sauce-telemetry", "dep:opentelemetry-http"]
 tracing = ["dep:tracing", "axum/matched-path"]
 
 [dependencies]
@@ -51,7 +51,7 @@ event-sauce-core = { path = "../event-sauce-core", version = "0.1.0", default-fe
 event-sauce-postgres = { path = "../event-sauce-postgres", version = "0.1.0", features = ["unit-of-work"], optional = true }
 event-sauce-telemetry = { path = "../event-sauce-telemetry", version = "0.1.0", optional = true }
 http.workspace = true
-opentelemetry = { workspace = true, optional = true }
+opentelemetry-http = { workspace = true, optional = true }
 percent-encoding = { workspace = true, optional = true }
 secrecy = { workspace = true, optional = true }
 serde.workspace = true
