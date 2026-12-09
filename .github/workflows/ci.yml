@@ -275,7 +275,7 @@ jobs:
         run: cargo clippy -p event-sauce --no-default-features --features postgres,unit-of-work --lib -- -D warnings
 
   feature-matrix-auth-axum:
-    name: Auth and axum Feature Combinations
+    name: Auth, axum and telemetry Feature Combinations
     runs-on: ubuntu-latest
 
     strategy:
@@ -291,6 +291,7 @@ jobs:
           - { package: event-sauce-auth, features: totp }
           - { package: event-sauce-axum, features: '' }
           - { package: event-sauce-axum, features: tracing }
+          - { package: event-sauce-axum, features: otel }
           - { package: event-sauce-axum, features: login }
           - { package: event-sauce-axum, features: app }
           - { package: event-sauce, features: auth }
@@ -302,6 +303,10 @@ jobs:
           - { package: event-sauce, features: axum }
           - { package: event-sauce, features: axum-login }
           - { package: event-sauce, features: axum-app }
+          - { package: event-sauce-telemetry, features: '' }
+          - { package: event-sauce-telemetry, features: export }
+          - { package: event-sauce-telemetry, features: testing }
+          - { package: event-sauce, features: telemetry }
 
     steps:
       - name: Checkout code

@@ -24,7 +24,8 @@
 //! `auth-postgres`, `auth-moka`, `auth-redis`, `auth-oauth`, `auth-reset` and
 //! `auth-totp` for its optional parts), and the axum integration under
 //! `axum` (features `axum`, `axum-login`, `axum-throttle`, `axum-totp`,
-//! `axum-reset`, `axum-oauth` and `axum-app`).
+//! `axum-reset`, `axum-oauth` and `axum-app`), and the OpenTelemetry export
+//! under `telemetry` (feature `telemetry`).
 //!
 //! [`define_events!`](crate::define_events) still expands to
 //! `#[derive(Serialize, Deserialize)]` on the generated event structs, so a
@@ -147,6 +148,19 @@ pub mod auth {
 #[cfg(feature = "axum")]
 pub mod axum {
     pub use event_sauce_axum::*;
+}
+
+/// OpenTelemetry export of traces and logs, trace propagation across
+/// processes, and the redaction that keeps the raw URL of a request out of
+/// both and out of the console.
+///
+/// Behind `telemetry`: `init`, `Telemetry`, the `propagation` and `redact`
+/// modules. With `axum` too, the request span of the correlation layer
+/// joins an incoming `traceparent`. The store spans come from [`Traced`],
+/// with no feature beyond `event-sourcing`.
+#[cfg(feature = "telemetry")]
+pub mod telemetry {
+    pub use event_sauce_telemetry::*;
 }
 
 /// Prelude module for convenient imports
