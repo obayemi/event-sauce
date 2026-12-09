@@ -63,7 +63,9 @@ if let Some(telemetry) = telemetry {
 ```
 
 - The console log is always on, filtered by the `EnvFilter` the caller
-  gives.
+  gives. The OpenTelemetry crates stop at INFO there whatever the filter:
+  their debug records carry the collector's response bodies, which may
+  echo the export's credentials back.
 - The export is on exactly when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and not
   blank. Traces go to `<endpoint>/v1/traces` and logs to
   `<endpoint>/v1/logs`, over HTTP protobuf, the only protocol compiled in.

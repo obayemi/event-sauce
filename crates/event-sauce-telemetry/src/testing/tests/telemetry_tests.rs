@@ -71,3 +71,19 @@ fn the_console_log_is_captured_without_the_raw_url() {
     assert!(output.contains("served"), "{output}");
     assert!(!output.contains("s3cret"), "{output}");
 }
+
+#[test]
+fn the_console_never_shows_the_exporter_s_debug_records() {
+    let console = ConsoleLog::install();
+    tracing::debug!(
+        target: "opentelemetry-otlp",
+        response_body = "token=s3cret",
+        "HttpClient.StatusError"
+    );
+    tracing::warn!(target: "opentelemetry-otlp", "export failed");
+    tracing::debug!(target: "app", "kept");
+    let output = console.output();
+    assert!(!output.contains("s3cret"), "{output}");
+    assert!(output.contains("export failed"), "{output}");
+    assert!(output.contains("kept"), "{output}");
+}

@@ -9,8 +9,9 @@ use opentelemetry_sdk::logs::{BatchLogProcessor, LogExporter, SdkLoggerProvider}
 use opentelemetry_sdk::trace::{BatchSpanProcessor, SdkTracerProvider, SpanExporter};
 use opentelemetry_sdk::Resource;
 use tracing::Subscriber;
-use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::filter::{FilterExt as _, LevelFilter, Targets};
 use tracing_subscriber::fmt::format::Format;
+use tracing_subscriber::layer::Filter;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
@@ -20,6 +21,10 @@ use crate::propagation::install_propagator;
 use crate::redact::{ConsoleFields, RedactingLogProcessor, RedactingProcessor};
 
 const TRACER_NAME: &str = "event-sauce";
+
+/// The prefix of the targets of the OpenTelemetry crates, whose debug records
+/// include the response bodies of the collector.
+const SDK_TARGETS: &str = "opentelemetry";
 
 /// The targets whose events never become exported log records: the HTTP
 /// client of the exporter and the SDK itself, which would otherwise log
@@ -122,11 +127,26 @@ impl Telemetry {
 
 /// The console log layer: `tracing`'s human-readable format, with the
 /// [`URL_FIELDS`](crate::redact::URL_FIELDS) left out, filtered by `filter`.
+///
+/// The records of the OpenTelemetry crates stop at INFO whatever `filter`
+/// lets through: their debug records carry the collector's response
+/// bodies, which may echo the credentials of the export back.
 pub fn console_layer<S>(filter: EnvFilter) -> impl Layer<S>
 where
     S: Subscriber + for<'span> LookupSpan<'span>,
 {
-    console_format().with_filter(filter)
+    console_format().with_filter(console_filter(filter))
+}
+
+pub(crate) fn console_filter<S>(filter: EnvFilter) -> impl Filter<S>
+where
+    S: Subscriber + for<'span> LookupSpan<'span>,
+{
+    filter.and(
+        Targets::new()
+            .with_default(LevelFilter::TRACE)
+            .with_target(SDK_TARGETS, LevelFilter::INFO),
+    )
 }
 
 pub(crate) fn console_format<S>() -> tracing_subscriber::fmt::Layer<S, ConsoleFields, Format>

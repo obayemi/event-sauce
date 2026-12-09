@@ -9,6 +9,7 @@ use opentelemetry_sdk::trace::{InMemorySpanExporter, SpanData};
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::{EnvFilter, Layer as _};
 
 use super::lock;
 use crate::propagation::install_propagator;
@@ -134,13 +135,15 @@ pub struct ConsoleLog {
 }
 
 impl ConsoleLog {
-    /// Installs the console format, every level included, without colours.
+    /// Installs the console layer, every level its filter lets through
+    /// included, without colours.
     #[must_use]
     pub fn install() -> Self {
         let buffer = Buffer::default();
         let layer = crate::pipeline::console_format()
             .with_writer(buffer.clone())
-            .with_ansi(false);
+            .with_ansi(false)
+            .with_filter(crate::pipeline::console_filter(EnvFilter::new("trace")));
         let guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(layer));
         Self {
             buffer,
