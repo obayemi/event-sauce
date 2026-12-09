@@ -17,7 +17,8 @@
 //!
 //! - `event-sourcing` (default): the event-sourced persistence style —
 //!   `EventStore`, `EventSourcedRepository`, snapshots, checkpoints, policies,
-//!   the audit log, and aggregate encryption.
+//!   the audit log, aggregate encryption, and the `Traced` store decorator
+//!   that opens a `tracing` span per store call.
 //! - `state-store` (default): the current-state persistence style —
 //!   `StateStore`, `StateStoredRepository`, and in-transaction
 //!   `StateProjection`s.
@@ -98,6 +99,8 @@ mod state_projection;
 mod state_repository;
 #[cfg(feature = "state-store")]
 mod state_store;
+#[cfg(feature = "event-sourcing")]
+mod traced;
 mod types;
 mod uninit_aggregate_root;
 /// Units of work: commands that load and change aggregates of any
@@ -186,6 +189,8 @@ pub use state_projection::StateProjection;
 pub use state_repository::StateStoredRepository;
 #[cfg(feature = "state-store")]
 pub use state_store::{StateCommit, StateStore, StoredState};
+#[cfg(feature = "event-sourcing")]
+pub use traced::Traced;
 #[cfg(feature = "event-sourcing")]
 pub use types::{CheckpointStoreRef, CryptoKeyStoreRef, CryptoProviderRef};
 pub use types::{Position, StreamId};
