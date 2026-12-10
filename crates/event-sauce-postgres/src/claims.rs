@@ -54,7 +54,6 @@ pub(crate) async fn create_table(pool: &PgPool, claims_table: &str) -> Result<()
             UNIQUE (claim_type, claim_hash)
         )"
     );
-    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
     sqlx::query(sqlx::AssertSqlSafe(create_claims))
         .execute(pool)
         .await
@@ -62,7 +61,6 @@ pub(crate) async fn create_table(pool: &PgPool, claims_table: &str) -> Result<()
 
     let idx_query =
         format!("CREATE INDEX IF NOT EXISTS idx_claims_aggregate ON {claims_table} (aggregate_id)");
-    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
     sqlx::query(sqlx::AssertSqlSafe(idx_query))
         .execute(pool)
         .await
@@ -105,7 +103,6 @@ pub(crate) async fn enforce(
         let cleanup_query = format!(
             "DELETE FROM {claims_table} WHERE aggregate_id = $1 AND claim_type <> ALL($2::text[])"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(cleanup_query))
             .bind(aggregate_id)
             .bind(&types)
@@ -116,7 +113,6 @@ pub(crate) async fn enforce(
 
     if clear_claims {
         let delete_query = format!("DELETE FROM {claims_table} WHERE aggregate_id = $1");
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(delete_query))
             .bind(stream_id.aggregate_id())
             .execute(&mut *conn)
@@ -170,7 +166,6 @@ async fn upsert_or_conflict(
           SELECT claim_type, claim_hash, holder FROM conflicts LIMIT 1"
     );
 
-    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
     let query =
         sqlx::query_as::<_, (String, Vec<u8>, uuid::Uuid)>(sqlx::AssertSqlSafe(combined_query))
             .bind(aggregate_id)
@@ -241,7 +236,6 @@ async fn recover_concurrent_conflict(
          AND aggregate_id <> $1
          LIMIT 1"
     );
-    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
     let query =
         sqlx::query_as::<_, (String, Vec<u8>, uuid::Uuid)>(sqlx::AssertSqlSafe(holder_query))
             .bind(aggregate_id)

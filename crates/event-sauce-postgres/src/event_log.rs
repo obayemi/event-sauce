@@ -48,7 +48,6 @@ impl PostgresEventLogQuery {
     /// interpolating it into the query text carries no injection risk.
     async fn distinct(&self, column: &'static str) -> Result<Vec<String>> {
         let events_table = crate::sql::qualify(&self.schema, "events");
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT DISTINCT {column} FROM {events_table} ORDER BY {column}"
         )))

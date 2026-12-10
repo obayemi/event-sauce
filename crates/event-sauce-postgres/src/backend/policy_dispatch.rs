@@ -994,7 +994,6 @@ mod tests {
         append_typed(&store, "Order".to_string(), "Order.Created".to_string()).await;
 
         let checkpoint_b = policy_checkpoint_name("policy-b");
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE FUNCTION event_sauce.boom() RETURNS trigger AS $$
              BEGIN
@@ -1062,7 +1061,6 @@ mod tests {
 
         let checkpoint_a = policy_checkpoint_name("policy-a");
         let checkpoint_b = policy_checkpoint_name("policy-b");
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE FUNCTION event_sauce.steal() RETURNS trigger AS $$
              BEGIN

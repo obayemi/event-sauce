@@ -90,7 +90,6 @@ impl PostgresEventStore {
                         UNIQUE(aggregate_id, aggregate_type, stream_version)
                     )"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(create_events))
                     .execute(pool)
                     .await
@@ -105,7 +104,6 @@ impl PostgresEventStore {
                     format!("CREATE INDEX IF NOT EXISTS idx_events_correlation_id ON {events_table}(correlation_id) WHERE correlation_id IS NOT NULL"),
                 ];
                 for index_sql in indexes {
-                    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                     sqlx::query(sqlx::AssertSqlSafe(index_sql))
                         .execute(pool)
                         .await
@@ -123,7 +121,6 @@ impl PostgresEventStore {
                         PRIMARY KEY (aggregate_id, aggregate_type)
                     )"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(create_snapshots))
                     .execute(pool)
                     .await
@@ -132,7 +129,6 @@ impl PostgresEventStore {
                 let snapshots_index = format!(
                     "CREATE INDEX IF NOT EXISTS idx_snapshots_type ON {snapshots_table}(aggregate_type)"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(snapshots_index))
                     .execute(pool)
                     .await
@@ -304,7 +300,6 @@ impl PostgresEventStore {
             version,
             name,
             move |pool| async move {
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(sql))
                     .execute(pool)
                     .await
