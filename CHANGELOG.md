@@ -10,6 +10,11 @@ explicitly rather than gated behind a major version bump.
 
 ### Breaking Changes
 
+- **`PolicyContext`'s loads require a serializable aggregate.** `load`,
+  `load_as`, `load_any`, `load_any_as` and `load_deleted` now require the
+  aggregate and its deleted state to implement `serde::Serialize`, as the
+  repositories already did, since a load may write a fresh snapshot.
+
 - **The request span of `CorrelationLayer` is `HTTP request`.** The
   `request` span it opened with the `tracing` feature is now an
   `HTTP request` server span named `<METHOD> <route>` by the matched route,
@@ -588,6 +593,11 @@ explicitly rather than gated behind a major version bump.
 
 ### Fixed
 
+- **A load rewrites a stale snapshot.** A load that discards a snapshot
+  (another schema version, an unreadable one) or replays past a boundary of
+  the aggregate's snapshot strategy writes a fresh snapshot, best-effort,
+  when snapshots are used on load. A stale snapshot no longer makes every
+  load replay the whole stream until a commit crosses the next boundary.
 - **`InMemoryEventStore` enforces uniqueness claims.** It used to accept
   every claim, so a duplicate passed in memory but was refused by
   PostgreSQL. `append` and `append_batch` now refuse a claim held by another

@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use futures::Stream;
 
+use super::commit::{build_snapshot, save_snapshot_best_effort};
 use super::encryption::{decrypt_event_data, resolve_crypto_key};
 use super::{EventStore, Snapshot};
 use crate::{
@@ -62,16 +63,15 @@ where
 /// Attempts to reconstruct an aggregate from a (decrypted) snapshot plus its
 /// post-snapshot events.
 ///
-/// Returns `Ok(Some(loaded))` when the snapshot is a usable cache entry, and
-/// `Ok(None)` when it is a CACHE MISS — i.e. the snapshot's type tag or schema
-/// version no longer matches `A`, its data can no longer be deserialized into
-/// `A` / `A::DeletedState`, or its stored `AggregateVersion` is not a
-/// [`StoredVersion`](crate::StoredVersion). On a miss the caller falls through to
-/// full event replay (snapshot is a cache, never the source of truth). An
-/// active aggregate gets a fresh snapshot on its next commit that takes one.
-/// A deleted aggregate never commits again, so a missed deleted snapshot stays
-/// in place: every load stays correct but replays the stream, until the
-/// snapshot is purged.
+/// Returns `Ok(Some((loaded, resumed_from)))`, the aggregate beside the
+/// version of the snapshot it resumed from, when the snapshot is a usable
+/// cache entry, and `Ok(None)` when it is a CACHE MISS — i.e. the snapshot's
+/// type tag or schema version no longer matches `A`, its data can no longer be
+/// deserialized into `A` / `A::DeletedState`, or its stored `AggregateVersion`
+/// is not a [`StoredVersion`](crate::StoredVersion). On a miss the caller falls
+/// through to full event replay (snapshot is a cache, never the source of
+/// truth), then writes a fresh snapshot of what it rebuilt (see
+/// [`refresh_snapshot`]).
 ///
 /// The `snapshot.snapshot_data` is expected to already be decrypted (the
 /// crypto-shredding `KeyNotFound` case is handled by the caller before this is
@@ -87,11 +87,11 @@ async fn try_load_from_snapshot<S, A>(
     stream_id: StreamId,
     crypto_key: Option<&[u8]>,
     snapshot: Snapshot,
-) -> Result<Option<Loaded<A>>>
+) -> Result<Option<(Loaded<A>, AggregateVersion)>>
 where
     S: EventStore,
-    A: Aggregate + serde::de::DeserializeOwned,
-    A::DeletedState: serde::de::DeserializeOwned,
+    A: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+    A::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
     A::Event: serde::de::DeserializeOwned,
 {
     // (i) Type-tag mismatch: a different aggregate's snapshot was stored under
@@ -138,15 +138,16 @@ where
         }
     };
     let Loaded::Active(aggregate) = loaded else {
-        return Ok(Some(loaded));
+        let resumed_from = loaded.version();
+        return Ok(Some((loaded, resumed_from)));
     };
+    let resumed_from = aggregate.version();
 
-    let event_stream = store.load_stream(stream_id, aggregate.version()).await?;
+    let event_stream = store.load_stream(stream_id, resumed_from).await?;
     futures::pin_mut!(event_stream);
 
-    replay_onto(store, event_stream, crypto_key, aggregate)
-        .await
-        .map(Some)
+    let loaded = replay_onto(store, event_stream, crypto_key, aggregate).await?;
+    Ok(Some((loaded, resumed_from)))
 }
 
 /// Loads and reconstructs an aggregate from its snapshot, if snapshots are
@@ -166,11 +167,11 @@ async fn load_from_snapshot<S, A>(
     stream_id: &StreamId,
     uuid: Uuid,
     key: Option<&[u8]>,
-) -> Result<Option<Loaded<A>>>
+) -> Result<Option<(Loaded<A>, AggregateVersion)>>
 where
     S: EventStore,
-    A: Aggregate + serde::de::DeserializeOwned,
-    A::DeletedState: serde::de::DeserializeOwned,
+    A: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+    A::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
     A::Event: serde::de::DeserializeOwned,
 {
     if !store.snapshot_config().use_snapshots_on_load() {
@@ -201,8 +202,8 @@ where
 ///
 /// A snapshot is a CACHE, never the source of truth — a stale or
 /// incompatible one (see [`try_load_from_snapshot`]) self-heals by falling
-/// through to full event replay below rather than corrupting state or
-/// hard-failing.
+/// through to full event replay rather than corrupting state or
+/// hard-failing, and the load writes a fresh one (see [`refresh_snapshot`]).
 ///
 /// # Errors
 ///
@@ -210,25 +211,49 @@ where
 pub(crate) async fn load_any<S, A>(store: &S, id: EntityId) -> Result<Loaded<A>>
 where
     S: EventStore,
-    A: Aggregate + serde::de::DeserializeOwned,
-    A::DeletedState: serde::de::DeserializeOwned,
+    A: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+    A::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
+    A::Event: serde::de::DeserializeOwned,
+{
+    let uuid = id.as_uuid();
+    let stream_id = StreamId::new(A::aggregate_type(), uuid);
+
+    let crypto_key = resolve_crypto_key::<S, A>(store, uuid, &stream_id).await?;
+    let key = crypto_key.as_deref().map(Vec::as_slice);
+
+    let (loaded, resumed_from) =
+        match load_from_snapshot::<S, A>(store, &stream_id, uuid, key).await? {
+            Some(resumed) => resumed,
+            None => (
+                replay_all(store, stream_id, key, id).await?,
+                AggregateVersion::initial(),
+            ),
+        };
+    refresh_snapshot(store, &loaded, resumed_from).await;
+    Ok(loaded)
+}
+
+/// Rebuilds aggregate `id` from every event of its stream.
+///
+/// # Errors
+///
+/// Returns `Error::NotFound` for an empty stream, or an error if events
+/// cannot be deserialized or replay fails.
+async fn replay_all<S, A>(
+    store: &S,
+    stream_id: StreamId,
+    key: Option<&[u8]>,
+    id: EntityId,
+) -> Result<Loaded<A>>
+where
+    S: EventStore,
+    A: Aggregate,
     A::Event: serde::de::DeserializeOwned,
 {
     use crate::{EventApplicator, UninitAggregateRoot};
     use futures::StreamExt;
 
     let uuid = id.as_uuid();
-    let aggregate_type = A::aggregate_type();
-    let stream_id = StreamId::new(aggregate_type, uuid);
-
-    let crypto_key = resolve_crypto_key::<S, A>(store, uuid, &stream_id).await?;
-    let key = crypto_key.as_deref().map(Vec::as_slice);
-
-    if let Some(loaded) = load_from_snapshot::<S, A>(store, &stream_id, uuid, key).await? {
-        return Ok(loaded);
-    }
-
-    // No snapshot (or a snapshot that missed): load all events
     let event_stream = store
         .load_stream(stream_id, AggregateVersion::initial())
         .await?;
@@ -242,19 +267,57 @@ where
     };
     let first_event = decode_event::<S, A>(store, key, uuid, first_envelope?)?;
 
-    // Detect init vs legacy from first event
     let aggregate = if EventApplicator::is_init(&first_event) {
-        // Init-event aggregate: type-state transition
         UninitAggregateRoot::<A>::new(id).apply_init_unchecked(&first_event)
     } else {
-        // Legacy aggregate: Entity::new(id) + apply first event
         let mut agg = AggregateRoot::<A>::start_replay(A::new(id));
         agg.apply_unchecked(&first_event);
         agg
     };
 
-    // Replay remaining events
     replay_onto(store, event_stream, key, aggregate).await
+}
+
+/// Writes a fresh snapshot of `loaded`, best-effort, when the events
+/// replayed since `resumed_from` (the snapshot it resumed from, or the
+/// initial version for a full replay) cross a boundary of its snapshot
+/// strategy: a stale or missing snapshot is rewritten by the first load
+/// that rebuilds past it, rather than waiting for a commit that crosses
+/// the next boundary.
+///
+/// Nothing is written when snapshots are not used on load. A snapshot that
+/// cannot be built (serialization or encryption failing) is skipped with
+/// a warning: the load stays correct without it.
+async fn refresh_snapshot<S, A>(store: &S, loaded: &Loaded<A>, resumed_from: AggregateVersion)
+where
+    S: EventStore,
+    A: Aggregate + serde::Serialize,
+    A::DeletedState: serde::Serialize,
+{
+    let config = store.snapshot_config();
+    let version = loaded.version();
+    let strategy = config.resolve_strategy(A::aggregate_type().as_str(), A::snapshot_strategy());
+    if !config.use_snapshots_on_load()
+        || version <= resumed_from
+        || !strategy.should_snapshot_range(resumed_from, version)
+    {
+        return;
+    }
+    let (id, aggregate_type) = (loaded.entity_id().as_uuid(), A::aggregate_type());
+    let built = match loaded {
+        Loaded::Active(root) => build_snapshot(store, root, id, &aggregate_type, version).await,
+        Loaded::Deleted(root) => build_snapshot(store, root, id, &aggregate_type, version).await,
+    };
+    match built {
+        Ok(Some(snapshot)) => save_snapshot_best_effort(store, snapshot).await,
+        Ok(None) => {}
+        Err(error) => tracing::warn!(
+            aggregate_type = %aggregate_type,
+            aggregate_id = %id,
+            %error,
+            "Failed to build snapshot on load"
+        ),
+    }
 }
 
 /// Loads an aggregate from the event store by its ID.
@@ -275,8 +338,8 @@ where
 pub(crate) async fn load<S, A>(store: &S, id: EntityId) -> Result<AggregateRoot<A>>
 where
     S: EventStore,
-    A: Aggregate + serde::de::DeserializeOwned,
-    A::DeletedState: serde::de::DeserializeOwned,
+    A: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+    A::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
     A::Event: serde::de::DeserializeOwned,
 {
     load_any(store, id).await?.into_active()
@@ -294,8 +357,8 @@ where
 pub(crate) async fn load_deleted<S, A>(store: &S, id: EntityId) -> Result<DeletedAggregateRoot<A>>
 where
     S: EventStore,
-    A: Aggregate + serde::de::DeserializeOwned,
-    A::DeletedState: serde::de::DeserializeOwned,
+    A: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+    A::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
     A::Event: serde::de::DeserializeOwned,
 {
     load_any(store, id).await?.into_deleted()
@@ -753,6 +816,121 @@ mod tests {
         );
     }
 
+    fn versioned_envelopes(
+        id: crate::EntityId,
+        values: impl IntoIterator<Item = i32>,
+    ) -> Vec<EventEnvelope> {
+        values
+            .into_iter()
+            .map(|value| {
+                EventEnvelope::new(
+                    Uuid::new_v4(),
+                    id.as_uuid(),
+                    "VersionedTestEntity".to_string(),
+                    "VersionedTestEntity.Updated".to_string(),
+                    crate::EventVersion::new(1),
+                    serde_json::to_value(VersionedTestEvent::Updated { value }).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    fn every_two_events() -> SnapshotConfig {
+        SnapshotConfig::builder()
+            .default_strategy(crate::EveryNEvents::try_new(2).unwrap())
+            .build()
+    }
+
+    #[tokio::test]
+    async fn a_load_that_discards_a_stale_snapshot_writes_a_fresh_one() {
+        let store = CommitTestStore::new(every_two_events());
+        let id = crate::EntityId::new();
+        let stream_id = StreamId::new("VersionedTestEntity", id.as_uuid());
+        let stale = Snapshot::new_with_schema_version(
+            id.as_uuid(),
+            "VersionedTestEntity".to_string(),
+            AggregateVersion::new(2),
+            serde_json::to_value(VersionedTestEntity { id, value: 999 }).unwrap(),
+            0,
+        );
+        store
+            .snapshots
+            .lock()
+            .unwrap()
+            .insert(stream_id.clone(), stale);
+        store
+            .streams
+            .lock()
+            .unwrap()
+            .insert(stream_id.clone(), versioned_envelopes(id, [10, 20, 30]));
+
+        let loaded: AggregateRoot<VersionedTestEntity> = load(&store, id).await.unwrap();
+
+        let snapshots = store.snapshots.lock().unwrap();
+        let fresh = &snapshots[&stream_id];
+        assert_eq!(fresh.snapshot_schema_version, 1);
+        assert_eq!(fresh.snapshot_version, AggregateVersion::new(3));
+        assert_eq!(fresh.snapshot_data["value"], 30);
+        assert_eq!(loaded.value, 30);
+    }
+
+    #[tokio::test]
+    async fn a_load_writes_a_snapshot_once_the_stream_grew_past_its_interval() {
+        let store = CommitTestStore::new(every_two_events());
+        let id = crate::EntityId::new();
+        let stream_id = StreamId::new("VersionedTestEntity", id.as_uuid());
+        store
+            .streams
+            .lock()
+            .unwrap()
+            .insert(stream_id.clone(), versioned_envelopes(id, [10, 20, 30]));
+
+        let _: AggregateRoot<VersionedTestEntity> = load(&store, id).await.unwrap();
+        let _: AggregateRoot<VersionedTestEntity> = load(&store, id).await.unwrap();
+
+        assert_eq!(
+            store.snapshots.lock().unwrap()[&stream_id].snapshot_version,
+            AggregateVersion::new(3)
+        );
+        assert_eq!(store.save_snapshot_count(), 1, "a current snapshot is kept");
+    }
+
+    #[tokio::test]
+    async fn a_load_within_the_interval_of_its_snapshot_writes_none() {
+        let store = CommitTestStore::new(every_two_events());
+        let id = crate::EntityId::new();
+        let stream_id = StreamId::new("VersionedTestEntity", id.as_uuid());
+        store
+            .streams
+            .lock()
+            .unwrap()
+            .insert(stream_id, versioned_envelopes(id, [10]));
+
+        let _: AggregateRoot<VersionedTestEntity> = load(&store, id).await.unwrap();
+
+        assert_eq!(store.save_snapshot_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_load_with_snapshots_off_on_load_writes_none() {
+        let store = CommitTestStore::new(
+            SnapshotConfig::builder()
+                .default_strategy(crate::AlwaysSnapshot)
+                .use_snapshots_on_load(false)
+                .build(),
+        );
+        let id = crate::EntityId::new();
+        let stream_id = StreamId::new("VersionedTestEntity", id.as_uuid());
+        store
+            .streams
+            .lock()
+            .unwrap()
+            .insert(stream_id, versioned_envelopes(id, [10, 20, 30]));
+
+        let _: AggregateRoot<VersionedTestEntity> = load(&store, id).await.unwrap();
+
+        assert_eq!(store.save_snapshot_count(), 0);
+    }
     #[tokio::test]
     async fn test_load_with_no_events_returns_not_found() {
         let store = CommitTestStore::new(SnapshotConfig::disabled());

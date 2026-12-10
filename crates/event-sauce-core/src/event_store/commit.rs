@@ -164,7 +164,7 @@ pub(crate) async fn save_snapshot_best_effort<S: EventStore + ?Sized>(
 ///
 /// Returns an error if snapshot encryption fails for an encryption-required
 /// aggregate (see [`encrypt_snapshot_data`]).
-async fn build_snapshot<S: EventStore + ?Sized, A: Aggregate, R: CommitSource<A>>(
+pub(super) async fn build_snapshot<S: EventStore + ?Sized, A: Aggregate, R: CommitSource<A>>(
     store: &S,
     root: &R,
     aggregate_id: uuid::Uuid,
