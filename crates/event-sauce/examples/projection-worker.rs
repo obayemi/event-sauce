@@ -57,7 +57,6 @@ impl PostgresProjection for OrderTotals {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> Result<()> {
         self.seen.fetch_add(1, Ordering::SeqCst);
-        // sql-safe: only the SCHEMA constant is interpolated.
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {SCHEMA}.order_totals SET n = n + 1 WHERE id = 1"
         )))
@@ -70,13 +69,11 @@ impl PostgresProjection for OrderTotals {
 
 /// Materialised view table — one row holding the running count.
 async fn ensure_totals_table(pool: &sqlx::PgPool) -> anyhow::Result<()> {
-    // sql-safe: only the SCHEMA constant is interpolated.
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE TABLE IF NOT EXISTS {SCHEMA}.order_totals (id INT PRIMARY KEY, n BIGINT NOT NULL)"
     )))
     .execute(pool)
     .await?;
-    // sql-safe: only the SCHEMA constant is interpolated.
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO {SCHEMA}.order_totals (id, n) VALUES (1, 0) ON CONFLICT (id) DO NOTHING"
     )))
@@ -178,7 +175,6 @@ async fn main() -> anyhow::Result<()> {
     // Inspect: both workers were alive, but only one did the bulk of the
     // work. The materialized count should equal the events written.
     let count: i64 =
-        // sql-safe: only the SCHEMA constant is interpolated.
         sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT n FROM {SCHEMA}.order_totals WHERE id = 1")))
             .fetch_one(backend.pool())
             .await?;

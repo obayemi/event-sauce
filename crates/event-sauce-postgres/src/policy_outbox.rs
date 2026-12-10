@@ -204,7 +204,6 @@ impl PostgresPolicyOutbox {
                         UNIQUE(policy_name, event_id)
                     )"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(create))
                     .execute(pool)
                     .await
@@ -215,7 +214,6 @@ impl PostgresPolicyOutbox {
                      ON {outbox_table} (policy_name, event_position)
                      WHERE status = 'pending'"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(claim_index))
                     .execute(pool)
                     .await
@@ -225,7 +223,6 @@ impl PostgresPolicyOutbox {
                     "CREATE INDEX IF NOT EXISTS idx_policy_outbox_status
                      ON {outbox_table} (policy_name, status)"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(status_index))
                     .execute(pool)
                     .await
@@ -252,7 +249,6 @@ impl PostgresPolicyOutbox {
                     "ALTER TABLE {outbox_table}
                      ADD COLUMN IF NOT EXISTS failures INT NOT NULL DEFAULT 0"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(add_column))
                     .execute(pool)
                     .await
@@ -288,7 +284,6 @@ impl PostgresPolicyOutbox {
              VALUES ($1, $2, $3)
              ON CONFLICT (policy_name, event_id) DO NOTHING"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(policy_name)
             .bind(event_id)
@@ -345,7 +340,6 @@ impl PostgresPolicyOutbox {
             RETURNING o.id, o.event_id, o.event_position, o.attempts, o.failures"
         );
 
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query_as(sqlx::AssertSqlSafe(query))
             .bind(policy_name)
             .bind(i64::from(batch_size))
@@ -379,7 +373,6 @@ impl PostgresPolicyOutbox {
                  updated_at = NOW()
              WHERE id = $1 AND locked_by = $2"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let affected = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(id)
             .bind(worker_id)
@@ -457,7 +450,6 @@ impl PostgresPolicyOutbox {
                AND status = 'pending'
                AND (locked_until IS NULL OR locked_until < NOW())"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(policy_name)
             .fetch_one(&self.pool)
@@ -502,7 +494,6 @@ impl PostgresPolicyOutbox {
                  LIMIT $2
              )"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let deleted = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(older_than.as_secs_f64())
             .bind(i64::from(batch_size))

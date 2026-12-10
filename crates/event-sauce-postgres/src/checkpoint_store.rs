@@ -179,7 +179,6 @@ impl PostgresCheckpointStore {
         position: Position,
     ) -> Result<()> {
         let query = self.checkpoint_upsert_sql();
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
@@ -242,7 +241,6 @@ impl PostgresCheckpointStore {
                AND EXCLUDED.position > {checkpoints_table}.position
              RETURNING position"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let landed: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
@@ -281,7 +279,6 @@ impl PostgresCheckpointStore {
              WHERE subscription_name = $2
              ON CONFLICT (subscription_name) DO NOTHING"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(target)
             .bind(legacy)
@@ -354,7 +351,6 @@ impl PostgresCheckpointStore {
                         updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
                     )"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(create_checkpoints))
                     .execute(pool)
                     .await
@@ -363,7 +359,6 @@ impl PostgresCheckpointStore {
                 let index = format!(
                     "CREATE INDEX IF NOT EXISTS idx_checkpoints_updated_at ON {checkpoints_table}(updated_at)"
                 );
-                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                 sqlx::query(sqlx::AssertSqlSafe(index))
                     .execute(pool)
                     .await
@@ -397,7 +392,6 @@ impl PostgresCheckpointStore {
                     ),
                 ];
                 for sql in stmts {
-                    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
                     sqlx::query(sqlx::AssertSqlSafe(sql))
                         .execute(pool)
                         .await
@@ -503,7 +497,6 @@ impl Default for PostgresCheckpointStoreBuilder {
 impl CheckpointStore for PostgresCheckpointStore {
     async fn save_checkpoint(&self, subscription_name: &str, position: Position) -> Result<()> {
         let query = self.checkpoint_upsert_sql();
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
@@ -520,7 +513,6 @@ impl CheckpointStore for PostgresCheckpointStore {
              VALUES ($1, $2, NOW())
              ON CONFLICT (subscription_name) DO NOTHING"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
@@ -535,7 +527,6 @@ impl CheckpointStore for PostgresCheckpointStore {
         let query =
             format!("SELECT position FROM {checkpoints_table} WHERE subscription_name = $1");
 
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .fetch_optional(&self.pool)
@@ -549,7 +540,6 @@ impl CheckpointStore for PostgresCheckpointStore {
         let checkpoints_table = self.qualify_table("checkpoints");
         let query = format!("DELETE FROM {checkpoints_table} WHERE subscription_name = $1");
 
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .execute(&self.pool)
@@ -586,7 +576,6 @@ impl CheckpointStore for PostgresCheckpointStore {
              RETURNING position"
         );
 
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(worker_id)
@@ -616,7 +605,6 @@ impl CheckpointStore for PostgresCheckpointStore {
              RETURNING position"
         );
 
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let renewed: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(worker_id)
@@ -639,7 +627,6 @@ impl CheckpointStore for PostgresCheckpointStore {
                  leased_until = NULL
              WHERE subscription_name = $1 AND worker_id = $2"
         );
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(worker_id)
@@ -678,7 +665,6 @@ impl CheckpointStore for PostgresCheckpointStore {
              RETURNING position"
         );
 
-        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
         let landed: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
