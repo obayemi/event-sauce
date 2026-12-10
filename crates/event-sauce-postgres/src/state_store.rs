@@ -202,7 +202,8 @@ impl PostgresStateStore {
                         PRIMARY KEY (aggregate_type, aggregate_id)
                     )"
                 );
-                sqlx::query(&create_states)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(create_states))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create aggregate_states table", e))?;
@@ -233,7 +234,8 @@ impl PostgresStateStore {
                         updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
                     )"
                 );
-                sqlx::query(&create_outbox)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(create_outbox))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create state_outbox table", e))?;
@@ -243,7 +245,8 @@ impl PostgresStateStore {
                      ON {outbox_table} (id)
                      WHERE status = 'pending'"
                 );
-                sqlx::query(&claim_index)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(claim_index))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create state_outbox index", e))?;
@@ -279,7 +282,8 @@ impl PostgresStateStore {
         let query = format!(
             "SELECT version FROM {states_table} WHERE aggregate_id = $1 AND aggregate_type = $2 {lock}"
         );
-        let version: Option<i64> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let version: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(stream_id.aggregate_id())
             .bind(stream_id.aggregate_type().as_str())
             .fetch_optional(executor)
@@ -307,7 +311,8 @@ impl PostgresStateStore {
                      updated_at = NOW()
                  WHERE s.version = $7"
             );
-            sqlx::query(&query)
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(query))
                 .bind(state.aggregate_id)
                 .bind(state.aggregate_type.as_str())
                 .bind(&state.state_data)
@@ -326,7 +331,8 @@ impl PostgresStateStore {
                      updated_at = NOW()
                  WHERE aggregate_id = $1 AND aggregate_type = $2 AND version = $7"
             );
-            sqlx::query(&query)
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(query))
                 .bind(state.aggregate_id)
                 .bind(state.aggregate_type.as_str())
                 .bind(&state.state_data)
@@ -569,7 +575,8 @@ impl StateStore for PostgresStateStore {
              FROM {states_table}
              WHERE aggregate_id = $1 AND aggregate_type = $2"
         );
-        let row: Option<StateRow> = sqlx::query_as(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let row: Option<StateRow> = sqlx::query_as(sqlx::AssertSqlSafe(query))
             .bind(stream_id.aggregate_id())
             .bind(stream_id.aggregate_type().as_str())
             .fetch_optional(&self.pool)
@@ -619,7 +626,8 @@ impl StateStore for PostgresStateStore {
         let query = format!(
             "SELECT EXISTS(SELECT 1 FROM {states_table} WHERE aggregate_id = $1 AND aggregate_type = $2)"
         );
-        let exists: bool = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(stream_id.aggregate_id())
             .bind(stream_id.aggregate_type().as_str())
             .fetch_one(&self.pool)

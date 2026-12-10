@@ -149,7 +149,8 @@ pub(crate) async fn create_table(pool: &PgPool, crypto_keys_table: &str) -> Resu
             created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
         )"
     );
-    sqlx::query(&create_crypto_keys)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(create_crypto_keys))
         .execute(pool)
         .await
         .map_err(|e| Error::backend("Failed to create crypto_keys table", e))
@@ -180,7 +181,8 @@ pub(crate) async fn create_table(pool: &PgPool, crypto_keys_table: &str) -> Resu
 /// path's "not yet applied" check does not see the first path's work here.
 pub(crate) async fn add_shred_state_columns(pool: &PgPool, crypto_keys_table: &str) -> Result<()> {
     let alter = format!("ALTER TABLE {crypto_keys_table} ALTER COLUMN key_data DROP NOT NULL");
-    sqlx::query(&alter)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(alter))
         .execute(pool)
         .await
         .map_err(|e| Error::backend("Failed to relax crypto_keys.key_data", e))?;
@@ -189,7 +191,8 @@ pub(crate) async fn add_shred_state_columns(pool: &PgPool, crypto_keys_table: &s
         "ALTER TABLE {crypto_keys_table} \
          ADD COLUMN IF NOT EXISTS shredded_at TIMESTAMP WITH TIME ZONE"
     );
-    sqlx::query(&add_column)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(add_column))
         .execute(pool)
         .await
         .map_err(|e| Error::backend("Failed to add crypto_keys.shredded_at", e))?;
@@ -200,7 +203,8 @@ pub(crate) async fn add_shred_state_columns(pool: &PgPool, crypto_keys_table: &s
          ADD CONSTRAINT crypto_keys_shred_state
              CHECK ((key_data IS NULL) = (shredded_at IS NOT NULL))"
     );
-    sqlx::query(&constraint)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(constraint))
         .execute(pool)
         .await
         .map_err(|e| Error::backend("Failed to add crypto_keys shred-state check", e))?;
@@ -263,7 +267,8 @@ impl CryptoKeyStore for PostgresCryptoKeyStore {
              WHERE aggregate_id = $1 AND shredded_at IS NULL"
         );
 
-        let key_data: Option<Vec<u8>> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let key_data: Option<Vec<u8>> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(aggregate_id)
             .fetch_optional(&self.pool)
             .await
@@ -285,7 +290,8 @@ impl CryptoKeyStore for PostgresCryptoKeyStore {
              DO UPDATE SET key_data = $2, shredded_at = NULL"
         );
 
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(aggregate_id)
             .bind(&key)
             .execute(&self.pool)
@@ -307,7 +313,8 @@ impl CryptoKeyStore for PostgresCryptoKeyStore {
              DO UPDATE SET key_data = NULL, shredded_at = NOW()"
         );
 
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(aggregate_id)
             .execute(&self.pool)
             .await
@@ -332,7 +339,8 @@ impl CryptoKeyStore for PostgresCryptoKeyStore {
              RETURNING key_data"
         );
 
-        let key_data: Option<Vec<u8>> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let key_data: Option<Vec<u8>> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(aggregate_id)
             .bind(&candidate)
             .fetch_one(&self.pool)
@@ -351,7 +359,8 @@ impl CryptoKeyStore for PostgresCryptoKeyStore {
              )"
         );
 
-        sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(aggregate_id)
             .fetch_one(&self.pool)
             .await

@@ -120,7 +120,8 @@ impl PostgresStateOutbox {
              VALUES ($1, $2)
              ON CONFLICT (event_id) DO NOTHING"
         );
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(envelope.id)
             .bind(serde_json::to_value(envelope)?)
             .execute(conn)
@@ -167,13 +168,15 @@ impl PostgresStateOutbox {
             RETURNING o.id, o.envelope, o.attempts, o.failures"
         );
 
-        let rows: Vec<(i64, serde_json::Value, i32, i32)> = sqlx::query_as(&query)
-            .bind(i64::from(batch_size))
-            .bind(worker_id)
-            .bind(lock_duration.as_secs_f64())
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| Error::backend("Failed to claim state outbox batch", e))?;
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let rows: Vec<(i64, serde_json::Value, i32, i32)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(query))
+                .bind(i64::from(batch_size))
+                .bind(worker_id)
+                .bind(lock_duration.as_secs_f64())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| Error::backend("Failed to claim state outbox batch", e))?;
 
         let mut claims = Vec::with_capacity(rows.len());
         for (id, envelope, attempts, failures) in rows {
@@ -204,7 +207,8 @@ impl PostgresStateOutbox {
     pub async fn mark_done(&self, id: i64, worker_id: &str) -> Result<AckOutcome> {
         let outbox_table = self.outbox_table();
         let query = format!("DELETE FROM {outbox_table} WHERE id = $1 AND locked_by = $2");
-        let affected = sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let affected = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(id)
             .bind(worker_id)
             .execute(&self.pool)
@@ -270,7 +274,8 @@ impl PostgresStateOutbox {
              WHERE status = 'pending'
                AND (locked_until IS NULL OR locked_until < NOW())"
         );
-        let count: i64 = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .fetch_one(&self.pool)
             .await
             .map_err(|e| Error::backend("Failed to count pending state outbox rows", e))?;

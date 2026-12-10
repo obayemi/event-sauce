@@ -54,14 +54,16 @@ pub(crate) async fn create_table(pool: &PgPool, claims_table: &str) -> Result<()
             UNIQUE (claim_type, claim_hash)
         )"
     );
-    sqlx::query(&create_claims)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(create_claims))
         .execute(pool)
         .await
         .map_err(|e| Error::backend("Failed to create aggregate_claims table", e))?;
 
     let idx_query =
         format!("CREATE INDEX IF NOT EXISTS idx_claims_aggregate ON {claims_table} (aggregate_id)");
-    sqlx::query(&idx_query)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(idx_query))
         .execute(pool)
         .await
         .map_err(|e| Error::backend("Failed to create claims index", e))?;
@@ -103,7 +105,8 @@ pub(crate) async fn enforce(
         let cleanup_query = format!(
             "DELETE FROM {claims_table} WHERE aggregate_id = $1 AND claim_type <> ALL($2::text[])"
         );
-        sqlx::query(&cleanup_query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(cleanup_query))
             .bind(aggregate_id)
             .bind(&types)
             .execute(&mut *conn)
@@ -113,7 +116,8 @@ pub(crate) async fn enforce(
 
     if clear_claims {
         let delete_query = format!("DELETE FROM {claims_table} WHERE aggregate_id = $1");
-        sqlx::query(&delete_query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(delete_query))
             .bind(stream_id.aggregate_id())
             .execute(&mut *conn)
             .await
@@ -166,10 +170,12 @@ async fn upsert_or_conflict(
           SELECT claim_type, claim_hash, holder FROM conflicts LIMIT 1"
     );
 
-    let query = sqlx::query_as::<_, (String, Vec<u8>, uuid::Uuid)>(&combined_query)
-        .bind(aggregate_id)
-        .bind(types)
-        .bind(claim_hashes);
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    let query =
+        sqlx::query_as::<_, (String, Vec<u8>, uuid::Uuid)>(sqlx::AssertSqlSafe(combined_query))
+            .bind(aggregate_id)
+            .bind(types)
+            .bind(claim_hashes);
 
     let mut savepoint = conn
         .begin()
@@ -235,10 +241,12 @@ async fn recover_concurrent_conflict(
          AND aggregate_id <> $1
          LIMIT 1"
     );
-    let query = sqlx::query_as::<_, (String, Vec<u8>, uuid::Uuid)>(&holder_query)
-        .bind(aggregate_id)
-        .bind(types)
-        .bind(claim_hashes);
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    let query =
+        sqlx::query_as::<_, (String, Vec<u8>, uuid::Uuid)>(sqlx::AssertSqlSafe(holder_query))
+            .bind(aggregate_id)
+            .bind(types)
+            .bind(claim_hashes);
 
     match query.fetch_optional(conn).await {
         Ok(Some((claim_type, claim_hash, holder))) => Err(build_conflict_error(

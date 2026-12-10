@@ -8,11 +8,12 @@
 //! Run with: cargo bench --bench event_application
 
 use chrono::Utc;
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use event_sauce::{
     Aggregate, AggregateError, AggregateRoot, DefaultEntity, DomainEvent, Entity, EntityId,
     EventApplicator,
 };
+use std::hint::black_box;
 
 // ============================================================================
 // Benchmark Aggregate: BankAccount

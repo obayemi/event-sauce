@@ -131,7 +131,8 @@ impl PostgresEventStore {
         let query = format!(
             "SELECT MAX(stream_version) FROM {events_table} WHERE aggregate_id = $1 AND aggregate_type = $2"
         );
-        let current_version: Option<i64> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let current_version: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(stream_id.aggregate_id())
             .bind(stream_id.aggregate_type().as_str())
             .fetch_one(executor)
@@ -159,10 +160,13 @@ impl PostgresEventStore {
     pub(crate) async fn acquire_append_lock(&self, conn: &mut PgConnection) -> Result<()> {
         #[allow(clippy::cast_possible_truncation)]
         let lock_timeout_ms = self.append_lock_timeout.as_millis() as i64;
-        sqlx::query(&format!("SET LOCAL lock_timeout = {lock_timeout_ms}"))
-            .execute(&mut *conn)
-            .await
-            .map_err(|e| Error::backend("Failed to set append lock timeout", e))?;
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SET LOCAL lock_timeout = {lock_timeout_ms}"
+        )))
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| Error::backend("Failed to set append lock timeout", e))?;
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(append_lock_key(&self.qualify_table("events")))
             .execute(conn)
@@ -234,7 +238,10 @@ impl PostgresEventStore {
         let columns = EventColumns::from_commit(commit);
         let insert_query = EventColumns::insert_sql(events_table);
         let insert_result = columns
-            .bind_all(sqlx::query_scalar::<_, i64>(&insert_query))
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            .bind_all(sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(
+                insert_query,
+            )))
             .fetch_all(conn)
             .await;
 

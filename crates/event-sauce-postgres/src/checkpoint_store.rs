@@ -179,7 +179,8 @@ impl PostgresCheckpointStore {
         position: Position,
     ) -> Result<()> {
         let query = self.checkpoint_upsert_sql();
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
             .execute(&mut **tx)
@@ -241,7 +242,8 @@ impl PostgresCheckpointStore {
                AND EXCLUDED.position > {checkpoints_table}.position
              RETURNING position"
         );
-        let landed: Option<i64> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let landed: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
             .bind(worker_id)
@@ -279,7 +281,8 @@ impl PostgresCheckpointStore {
              WHERE subscription_name = $2
              ON CONFLICT (subscription_name) DO NOTHING"
         );
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(target)
             .bind(legacy)
             .execute(&self.pool)
@@ -351,7 +354,8 @@ impl PostgresCheckpointStore {
                         updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
                     )"
                 );
-                sqlx::query(&create_checkpoints)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(create_checkpoints))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create checkpoints table", e))?;
@@ -359,7 +363,8 @@ impl PostgresCheckpointStore {
                 let index = format!(
                     "CREATE INDEX IF NOT EXISTS idx_checkpoints_updated_at ON {checkpoints_table}(updated_at)"
                 );
-                sqlx::query(&index)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(index))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create index", e))?;
@@ -392,7 +397,8 @@ impl PostgresCheckpointStore {
                     ),
                 ];
                 for sql in stmts {
-                    sqlx::query(&sql)
+                    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                    sqlx::query(sqlx::AssertSqlSafe(sql))
                         .execute(pool)
                         .await
                         .map_err(|e| Error::backend("Failed to apply lease columns migration", e))?;
@@ -497,7 +503,8 @@ impl Default for PostgresCheckpointStoreBuilder {
 impl CheckpointStore for PostgresCheckpointStore {
     async fn save_checkpoint(&self, subscription_name: &str, position: Position) -> Result<()> {
         let query = self.checkpoint_upsert_sql();
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
             .execute(&self.pool)
@@ -513,7 +520,8 @@ impl CheckpointStore for PostgresCheckpointStore {
              VALUES ($1, $2, NOW())
              ON CONFLICT (subscription_name) DO NOTHING"
         );
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
             .execute(&self.pool)
@@ -527,7 +535,8 @@ impl CheckpointStore for PostgresCheckpointStore {
         let query =
             format!("SELECT position FROM {checkpoints_table} WHERE subscription_name = $1");
 
-        let position: Option<i64> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .fetch_optional(&self.pool)
             .await
@@ -540,7 +549,8 @@ impl CheckpointStore for PostgresCheckpointStore {
         let checkpoints_table = self.qualify_table("checkpoints");
         let query = format!("DELETE FROM {checkpoints_table} WHERE subscription_name = $1");
 
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .execute(&self.pool)
             .await
@@ -576,7 +586,8 @@ impl CheckpointStore for PostgresCheckpointStore {
              RETURNING position"
         );
 
-        let position: Option<i64> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let position: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(worker_id)
             .bind(lease_duration.as_secs_f64())
@@ -605,7 +616,8 @@ impl CheckpointStore for PostgresCheckpointStore {
              RETURNING position"
         );
 
-        let renewed: Option<i64> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let renewed: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(worker_id)
             .bind(lease_duration.as_secs_f64())
@@ -627,7 +639,8 @@ impl CheckpointStore for PostgresCheckpointStore {
                  leased_until = NULL
              WHERE subscription_name = $1 AND worker_id = $2"
         );
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(worker_id)
             .execute(&self.pool)
@@ -665,7 +678,8 @@ impl CheckpointStore for PostgresCheckpointStore {
              RETURNING position"
         );
 
-        let landed: Option<i64> = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let landed: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(subscription_name)
             .bind(position.as_i64())
             .bind(worker_id)

@@ -30,8 +30,8 @@
 #![warn(clippy::pedantic)]
 
 use aes_gcm::{
-    aead::{Aead, KeyInit, OsRng, Payload},
-    AeadCore, Aes256Gcm, Nonce,
+    aead::{Aead, Generate, KeyInit, Payload},
+    Aes256Gcm, Key, Nonce,
 };
 use event_sauce_core::CryptoProvider;
 
@@ -90,7 +90,7 @@ impl CryptoProvider for Aes256GcmProvider {
         let cipher = Aes256Gcm::new_from_slice(key)
             .map_err(|e| event_sauce_core::Error::encryption(format!("invalid key: {e}")))?;
 
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let nonce = Nonce::generate();
         // Bind `aad` as additional authenticated data: it is authenticated but
         // not stored, so decryption fails unless the same AAD is supplied.
         let ciphertext = cipher
@@ -123,14 +123,15 @@ impl CryptoProvider for Aes256GcmProvider {
         }
 
         let (nonce_bytes, encrypted) = ciphertext.split_at(NONCE_SIZE);
-        let nonce = Nonce::from_slice(nonce_bytes);
+        let nonce = Nonce::try_from(nonce_bytes)
+            .map_err(|_| event_sauce_core::Error::encryption("invalid nonce length"))?;
 
         let cipher = Aes256Gcm::new_from_slice(key)
             .map_err(|e| event_sauce_core::Error::encryption(format!("invalid key: {e}")))?;
 
         cipher
             .decrypt(
-                nonce,
+                &nonce,
                 Payload {
                     msg: encrypted,
                     aad,
@@ -140,7 +141,7 @@ impl CryptoProvider for Aes256GcmProvider {
     }
 
     fn generate_key(&self) -> Vec<u8> {
-        Aes256Gcm::generate_key(&mut OsRng).to_vec()
+        Key::<Aes256Gcm>::generate().to_vec()
     }
 }
 

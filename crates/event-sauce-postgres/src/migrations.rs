@@ -98,7 +98,8 @@ where
 async fn ensure_schema(pool: &PgPool, schema: &str) -> Result<()> {
     if schema != "public" {
         let create_schema = format!("CREATE SCHEMA IF NOT EXISTS {schema}");
-        sqlx::query(&create_schema)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(create_schema))
             .execute(pool)
             .await
             .map_err(|e| Error::backend("Failed to create schema", e))?;
@@ -115,7 +116,8 @@ async fn ensure_migrations_table(pool: &PgPool, qualified_table: &str) -> Result
             applied_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
         )"
     );
-    sqlx::query(&create)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(create))
         .execute(pool)
         .await
         .map_err(|e| Error::backend("Failed to create migrations table", e))?;
@@ -129,7 +131,8 @@ pub(crate) async fn migration_applied(
     version: i64,
 ) -> Result<bool> {
     let check_query = format!("SELECT COUNT(*) FROM {migrations_table} WHERE version = $1");
-    let count: i64 = sqlx::query_scalar(&check_query)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(check_query))
         .bind(version)
         .fetch_one(pool)
         .await
@@ -148,7 +151,8 @@ pub(crate) async fn record_migration(
         "INSERT INTO {migrations_table} (version, description) VALUES ($1, $2)
          ON CONFLICT (version) DO NOTHING"
     );
-    sqlx::query(&record_query)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    sqlx::query(sqlx::AssertSqlSafe(record_query))
         .bind(version)
         .bind(description)
         .execute(pool)

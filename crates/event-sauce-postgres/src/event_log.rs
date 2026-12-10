@@ -48,9 +48,10 @@ impl PostgresEventLogQuery {
     /// interpolating it into the query text carries no injection risk.
     async fn distinct(&self, column: &'static str) -> Result<Vec<String>> {
         let events_table = crate::sql::qualify(&self.schema, "events");
-        sqlx::query_scalar(&format!(
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT DISTINCT {column} FROM {events_table} ORDER BY {column}"
-        ))
+        )))
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
@@ -67,7 +68,7 @@ impl PostgresEventLogQuery {
 /// `TRUE` (folded away by the planner) means each filter is pushed the same
 /// way whether or not any other filter is set, with no separate "is this
 /// the first clause" bookkeeping.
-fn push_filters(qb: &mut QueryBuilder<'_, Postgres>, params: &EventLogParams) {
+fn push_filters(qb: &mut QueryBuilder<Postgres>, params: &EventLogParams) {
     qb.push(" WHERE TRUE");
     if let Some(v) = params.aggregate_type.clone() {
         qb.push(" AND aggregate_type = ").push_bind(v);
