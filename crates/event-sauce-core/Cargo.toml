@@ -42,5 +42,6 @@ base64 = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
+event-sauce-telemetry = { path = "../event-sauce-telemetry", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util", "macros", "rt", "rt-multi-thread"] }
 proptest.workspace = true

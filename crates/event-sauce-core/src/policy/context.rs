@@ -74,8 +74,8 @@ impl<S: EventStore + 'static> PolicyContext<S> {
     /// Returns an error if loading fails.
     pub async fn load<I: AggregateId>(&self, id: I) -> Result<AggregateRoot<I::Aggregate>>
     where
-        I::Aggregate: Aggregate + serde::de::DeserializeOwned,
-        <I::Aggregate as Aggregate>::DeletedState: serde::de::DeserializeOwned,
+        I::Aggregate: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+        <I::Aggregate as Aggregate>::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
         <I::Aggregate as Aggregate>::Event: serde::de::DeserializeOwned,
     {
         crate::event_store::load(&*self.store, id.as_entity_id()).await
@@ -86,12 +86,12 @@ impl<S: EventStore + 'static> PolicyContext<S> {
     /// # Errors
     ///
     /// Returns an error if loading fails.
-    pub async fn load_as<A: Aggregate + serde::de::DeserializeOwned>(
+    pub async fn load_as<A: Aggregate + serde::Serialize + serde::de::DeserializeOwned>(
         &self,
         id: impl EntityIdFor<A>,
     ) -> Result<AggregateRoot<A>>
     where
-        A::DeletedState: serde::de::DeserializeOwned,
+        A::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
         A::Event: serde::de::DeserializeOwned,
     {
         crate::event_store::load(&*self.store, id.entity_id()).await
@@ -104,8 +104,8 @@ impl<S: EventStore + 'static> PolicyContext<S> {
     /// Returns an error if loading fails.
     pub async fn load_any<I: AggregateId>(&self, id: I) -> Result<Loaded<I::Aggregate>>
     where
-        I::Aggregate: Aggregate + serde::de::DeserializeOwned,
-        <I::Aggregate as Aggregate>::DeletedState: serde::de::DeserializeOwned,
+        I::Aggregate: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+        <I::Aggregate as Aggregate>::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
         <I::Aggregate as Aggregate>::Event: serde::de::DeserializeOwned,
     {
         crate::event_store::load_any(&*self.store, id.as_entity_id()).await
@@ -116,12 +116,12 @@ impl<S: EventStore + 'static> PolicyContext<S> {
     /// # Errors
     ///
     /// Returns an error if loading fails.
-    pub async fn load_any_as<A: Aggregate + serde::de::DeserializeOwned>(
+    pub async fn load_any_as<A: Aggregate + serde::Serialize + serde::de::DeserializeOwned>(
         &self,
         id: impl EntityIdFor<A>,
     ) -> Result<Loaded<A>>
     where
-        A::DeletedState: serde::de::DeserializeOwned,
+        A::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
         A::Event: serde::de::DeserializeOwned,
     {
         crate::event_store::load_any(&*self.store, id.entity_id()).await
@@ -137,8 +137,8 @@ impl<S: EventStore + 'static> PolicyContext<S> {
         id: I,
     ) -> Result<DeletedAggregateRoot<I::Aggregate>>
     where
-        I::Aggregate: Aggregate + serde::de::DeserializeOwned,
-        <I::Aggregate as Aggregate>::DeletedState: serde::de::DeserializeOwned,
+        I::Aggregate: Aggregate + serde::Serialize + serde::de::DeserializeOwned,
+        <I::Aggregate as Aggregate>::DeletedState: serde::Serialize + serde::de::DeserializeOwned,
         <I::Aggregate as Aggregate>::Event: serde::de::DeserializeOwned,
     {
         crate::event_store::load_deleted(&*self.store, id.as_entity_id()).await
@@ -637,7 +637,7 @@ mod tests {
         agg2.apply(SimpleTestEvent::Created { value: 2 }).unwrap();
         ctx.commit(&mut agg2).await.unwrap();
 
-        assert!(store.get_events().is_empty());
+        assert_eq!(store.get_events(), Vec::<EventEnvelope>::new());
 
         ctx.flush().await.unwrap();
 
@@ -676,7 +676,7 @@ mod tests {
 
         ctx.flush().await.unwrap();
 
-        assert!(store.get_events().is_empty());
+        assert_eq!(store.get_events(), Vec::<EventEnvelope>::new());
     }
 
     #[tokio::test]

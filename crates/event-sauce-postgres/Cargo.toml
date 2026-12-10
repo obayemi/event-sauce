@@ -32,10 +32,13 @@ uuid.workspace = true
 chrono.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["time"] }
+tracing.workspace = true
 
 [dev-dependencies]
+event-sauce-telemetry = { path = "../event-sauce-telemetry", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util", "macros", "rt", "rt-multi-thread"] }
 serde.workspace = true
 thiserror.workspace = true
+testcontainers-shared.workspace = true
 testcontainers = "0.27"
 testcontainers-modules = { version = "0.15", features = ["postgres"] }

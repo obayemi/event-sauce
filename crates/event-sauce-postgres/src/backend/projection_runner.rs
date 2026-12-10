@@ -6,7 +6,8 @@
 
 use std::time::Duration;
 
-use event_sauce_core::{CheckpointStore, Error, Position, Result};
+use event_sauce_core::{CheckpointStore, Error, EventLogEntry, Position, Result};
+use tracing::Instrument;
 
 use crate::{LeaseOutcome, PostgresProjection};
 
@@ -358,6 +359,11 @@ impl PostgresBackend {
     /// [`run_postgres_projection`](Self::run_postgres_projection) and
     /// [`run_under_lease`](Self::run_under_lease), which differ only in
     /// `checkpointing`. Returns the position reached.
+    ///
+    /// Each non-empty batch is applied inside one INFO `projection` span
+    /// carrying the projection name and the batch size, exported as
+    /// `projection.<NAME>`; an empty poll opens none, so an idle worker does
+    /// not flood a trace.
     async fn drain<P: PostgresProjection>(
         &self,
         projection: &mut P,
@@ -381,68 +387,109 @@ impl PostgresBackend {
             if batch.is_empty() {
                 break;
             }
-
-            let mut checkpointed_position = current_position;
-            for entry in batch {
-                current_position = entry.position;
-
-                if let (
-                    Checkpointing::Fenced {
-                        worker_id,
-                        lease_duration,
-                    },
-                    Some(renewal),
-                ) = (&checkpointing, &mut renewal)
-                {
-                    if renewal.due() {
-                        self.checkpoint_store
-                            .renew_lease(P::NAME, worker_id, *lease_duration)
-                            .await?;
-                        renewal.renewed();
+            let span = tracing::info_span!(
+                "projection",
+                projection = P::NAME,
+                events = batch.len(),
+                otel.name = %format_args!("projection.{}", P::NAME),
+            );
+            current_position = async {
+                let mut position = current_position;
+                let mut checkpointed_position = position;
+                for entry in batch {
+                    position = entry.position;
+                    self.renew_lease_if_due(P::NAME, &checkpointing, &mut renewal)
+                        .await?;
+                    if filter.matches(&entry.envelope) {
+                        self.apply_entry(projection, &entry, &checkpointing).await?;
+                        checkpointed_position = position;
                     }
                 }
-
-                if !filter.matches(&entry.envelope) {
-                    continue;
+                if checkpointed_position != position {
+                    self.checkpoint_skipped(P::NAME, &checkpointing, position)
+                        .await?;
                 }
-
-                let mut tx = self.begin("projection").await?;
-                projection.handle(&entry.envelope, &mut tx).await?;
-
-                match &checkpointing {
-                    Checkpointing::Unfenced => {
-                        self.checkpoint_store
-                            .save_checkpoint_tx(&mut tx, P::NAME, current_position)
-                            .await?;
-                        tx.commit().await.map_err(|e| {
-                            Error::backend("Failed to commit projection transaction", e)
-                        })?;
-                    }
-                    Checkpointing::Fenced { worker_id, .. } => {
-                        self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
-                            .await?;
-                    }
-                }
-                checkpointed_position = current_position;
+                Ok::<_, Error>(position)
             }
-
-            if checkpointed_position != current_position {
-                match &checkpointing {
-                    Checkpointing::Unfenced => {
-                        self.checkpoint_store
-                            .save_checkpoint(P::NAME, current_position)
-                            .await?;
-                    }
-                    Checkpointing::Fenced { worker_id, .. } => {
-                        let tx = self.begin("projection").await?;
-                        self.commit_fenced(tx, worker_id, &[(P::NAME, current_position)])
-                            .await?;
-                    }
-                }
-            }
+            .instrument(span)
+            .await?;
         }
 
         Ok(current_position)
+    }
+
+    /// Renews the lease `checkpointing` is fenced on once `renewal` says it
+    /// is due; an unfenced drain holds no lease to renew.
+    async fn renew_lease_if_due(
+        &self,
+        projection: &str,
+        checkpointing: &Checkpointing<'_>,
+        renewal: &mut Option<LeaseRenewal>,
+    ) -> Result<()> {
+        if let (
+            Checkpointing::Fenced {
+                worker_id,
+                lease_duration,
+            },
+            Some(renewal),
+        ) = (checkpointing, renewal)
+        {
+            if renewal.due() {
+                self.checkpoint_store
+                    .renew_lease(projection, worker_id, *lease_duration)
+                    .await?;
+                renewal.renewed();
+            }
+        }
+        Ok(())
+    }
+
+    /// Hands `entry` to `projection` and advances its checkpoint to the
+    /// entry's position in the same transaction.
+    async fn apply_entry<P: PostgresProjection>(
+        &self,
+        projection: &mut P,
+        entry: &EventLogEntry,
+        checkpointing: &Checkpointing<'_>,
+    ) -> Result<()> {
+        let mut tx = self.begin("projection").await?;
+        projection.handle(&entry.envelope, &mut tx).await?;
+        match checkpointing {
+            Checkpointing::Unfenced => {
+                self.checkpoint_store
+                    .save_checkpoint_tx(&mut tx, P::NAME, entry.position)
+                    .await?;
+                tx.commit()
+                    .await
+                    .map_err(|e| Error::backend("Failed to commit projection transaction", e))
+            }
+            Checkpointing::Fenced { worker_id, .. } => {
+                self.commit_fenced(tx, worker_id, &[(P::NAME, entry.position)])
+                    .await
+            }
+        }
+    }
+
+    /// Advances the checkpoint of `projection` to `position` past the
+    /// unmatched events that ended a batch, so they are not fetched again.
+    async fn checkpoint_skipped(
+        &self,
+        projection: &str,
+        checkpointing: &Checkpointing<'_>,
+        position: Position,
+    ) -> Result<()> {
+        match checkpointing {
+            Checkpointing::Unfenced => {
+                self.checkpoint_store
+                    .save_checkpoint(projection, position)
+                    .await
+            }
+            Checkpointing::Fenced { worker_id, .. } => {
+                let tx = self.begin("projection").await?;
+                self.commit_fenced(tx, worker_id, &[(projection, position)])
+                    .await
+            }
+        }
     }
 }
 
@@ -474,6 +521,7 @@ mod tests {
 
     use crate::backend::tests::fixtures::{append_typed, create_test_envelope, start_test_db};
     use crate::PostgresEventStore;
+    use event_sauce_telemetry::testing::SpanLog;
 
     /// Counts every matched event in a postgres-backed table.
     struct CountingProjection {
@@ -551,7 +599,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_postgres_projection_atomic_success() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -583,8 +631,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_batch_applied_is_one_span_naming_the_projection() {
+        let (url, _database) = start_test_db().await;
+        let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
+        CountingProjection::migrate(backend.pool(), "event_sauce").await;
+        let store = backend.event_store();
+        for _ in 0..3 {
+            append_test_event(&store, AggregateVersion::initial()).await;
+        }
+        let mut projection = CountingProjection {
+            fail_after: None,
+            seen: 0,
+        };
+        let log = SpanLog::default();
+        let _guard = log.install();
+
+        backend
+            .run_postgres_projection(&mut projection)
+            .await
+            .unwrap();
+        backend
+            .run_postgres_projection(&mut projection)
+            .await
+            .unwrap();
+
+        let batches = log.named("projection");
+        assert_eq!(batches.len(), 1, "{:?}", log.spans());
+        assert_eq!(batches[0].fields["projection"], "CountingProjection");
+        assert_eq!(
+            batches[0].fields["otel.name"],
+            "projection.CountingProjection"
+        );
+        assert_eq!(batches[0].fields["events"], "3");
+    }
+
+    #[tokio::test]
     async fn test_run_postgres_projection_rolls_back_on_failure() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -616,7 +699,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_postgres_projection_resumes_from_checkpoint() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -661,7 +744,7 @@ mod tests {
     /// event of the (single-fetch) batch.
     #[tokio::test]
     async fn test_run_postgres_projection_checkpoint_advances_past_unmatched_tail() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -802,7 +885,7 @@ mod tests {
     /// immediately and each event is handled exactly once.
     #[tokio::test]
     async fn test_gap_in_ids_does_not_reapply_event_in_single_run() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         RecordingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -907,7 +990,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_leased_projection_completes_under_lease() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -970,7 +1053,7 @@ mod tests {
     async fn test_run_leased_projection_renews_across_a_drain_longer_than_the_lease() {
         const EVENT_COUNT: u64 = 10;
 
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -997,7 +1080,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_leased_projection_checkpoint_advances_past_unmatched_tail() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1039,7 +1122,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_leased_projection_busy_when_lease_held() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1070,7 +1153,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_leased_projection_releases_on_exit() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1097,7 +1180,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_leased_projection_releases_on_failure() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1133,7 +1216,7 @@ mod tests {
     /// lease and enter its first idle sleep before checking it.
     #[tokio::test]
     async fn test_run_sticky_projection_holds_lease_across_idle_ticks() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1212,7 +1295,7 @@ mod tests {
     /// very next one.
     #[tokio::test]
     async fn test_run_sticky_projection_resumes_where_previous_tick_left_off() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1256,7 +1339,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_run_sticky_projection_rejects_idle_interval_too_close_to_lease_duration() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1341,7 +1424,7 @@ mod tests {
     /// already-landed transaction) stands.
     #[tokio::test]
     async fn test_run_leased_projection_lease_stolen_mid_drain_rolls_back_the_stolen_event() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         CountingProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1502,7 +1585,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_rebuild_resets_and_redrains() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         RebuildProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1570,7 +1653,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_rebuild_busy_when_leased() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         RebuildProjection::migrate(backend.pool(), "event_sauce").await;
 
@@ -1632,7 +1715,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_rebuild_errors_when_reset_not_implemented() {
-        let (url, _container) = start_test_db().await;
+        let (url, _database) = start_test_db().await;
         let backend = PostgresBackend::setup(&url, "event_sauce").await.unwrap();
         NoResetProjection::migrate(backend.pool(), "event_sauce").await;
 

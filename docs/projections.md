@@ -404,6 +404,13 @@ safe precisely because `rebuild` holds the lease and is the legitimate owner
 performing an intentional rewind. The forward re-drain that follows uses the
 fenced save as usual, so ordinary runs keep their no-regression guarantee.
 
+## Tracing
+
+The Postgres projection runner applies each non-empty batch inside a
+`projection` span carrying the projection name and the batch size, exported
+as `projection.<NAME>`; an empty poll opens none. The in-memory runner opens
+no span. See the [telemetry guide](telemetry.md).
+
 ## Choosing checkpoint vs. queue
 
 Projections live in the **checkpoint** tier: ordering matters, replay
