@@ -90,7 +90,8 @@ impl PostgresEventStore {
                         UNIQUE(aggregate_id, aggregate_type, stream_version)
                     )"
                 );
-                sqlx::query(&create_events)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(create_events))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create events table", e))?;
@@ -104,7 +105,8 @@ impl PostgresEventStore {
                     format!("CREATE INDEX IF NOT EXISTS idx_events_correlation_id ON {events_table}(correlation_id) WHERE correlation_id IS NOT NULL"),
                 ];
                 for index_sql in indexes {
-                    sqlx::query(&index_sql)
+                    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                    sqlx::query(sqlx::AssertSqlSafe(index_sql))
                         .execute(pool)
                         .await
                         .map_err(|e| Error::backend("Failed to create index", e))?;
@@ -121,7 +123,8 @@ impl PostgresEventStore {
                         PRIMARY KEY (aggregate_id, aggregate_type)
                     )"
                 );
-                sqlx::query(&create_snapshots)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(create_snapshots))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create snapshots table", e))?;
@@ -129,7 +132,8 @@ impl PostgresEventStore {
                 let snapshots_index = format!(
                     "CREATE INDEX IF NOT EXISTS idx_snapshots_type ON {snapshots_table}(aggregate_type)"
                 );
-                sqlx::query(&snapshots_index)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(snapshots_index))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend("Failed to create snapshots index", e))?;
@@ -300,7 +304,8 @@ impl PostgresEventStore {
             version,
             name,
             move |pool| async move {
-                sqlx::query(&sql)
+                // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+                sqlx::query(sqlx::AssertSqlSafe(sql))
                     .execute(pool)
                     .await
                     .map_err(|e| Error::backend(failure, e))?;

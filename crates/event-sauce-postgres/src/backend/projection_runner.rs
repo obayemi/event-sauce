@@ -483,28 +483,31 @@ mod tests {
 
     impl CountingProjection {
         async fn migrate(pool: &PgPool, schema: &str) {
-            sqlx::query(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE IF NOT EXISTS {schema}.counting_projection (
                     id INTEGER PRIMARY KEY,
                     n BIGINT NOT NULL
                 )"
-            ))
+            )))
             .execute(pool)
             .await
             .unwrap();
-            sqlx::query(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO {schema}.counting_projection (id, n) VALUES (1, 0)
                  ON CONFLICT (id) DO NOTHING"
-            ))
+            )))
             .execute(pool)
             .await
             .unwrap();
         }
 
         async fn read(pool: &PgPool, schema: &str) -> i64 {
-            sqlx::query_scalar(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT n FROM {schema}.counting_projection WHERE id = 1"
-            ))
+            )))
             .fetch_one(pool)
             .await
             .unwrap()
@@ -710,12 +713,13 @@ mod tests {
 
     impl RecordingProjection {
         async fn migrate(pool: &PgPool, schema: &str) {
-            sqlx::query(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE IF NOT EXISTS {schema}.recording_projection (
                     seq BIGSERIAL PRIMARY KEY,
                     event_id UUID NOT NULL
                 )"
-            ))
+            )))
             .execute(pool)
             .await
             .unwrap();
@@ -723,9 +727,10 @@ mod tests {
 
         /// Number of `handle` rows recorded for `event_id`.
         async fn count_for(pool: &PgPool, schema: &str, event_id: Uuid) -> i64 {
-            sqlx::query_scalar(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COUNT(*) FROM {schema}.recording_projection WHERE event_id = $1"
-            ))
+            )))
             .bind(event_id)
             .fetch_one(pool)
             .await
@@ -1385,12 +1390,13 @@ mod tests {
 
     impl RebuildProjection {
         async fn migrate(pool: &PgPool, schema: &str) {
-            sqlx::query(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE IF NOT EXISTS {schema}.rebuild_projection (
                     seq BIGSERIAL PRIMARY KEY,
                     event_id UUID NOT NULL
                 )"
-            ))
+            )))
             .execute(pool)
             .await
             .unwrap();
@@ -1398,17 +1404,21 @@ mod tests {
 
         /// Total number of rows currently materialized.
         async fn row_count(pool: &PgPool, schema: &str) -> i64 {
-            sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {schema}.rebuild_projection"))
-                .fetch_one(pool)
-                .await
-                .unwrap()
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT COUNT(*) FROM {schema}.rebuild_projection"
+            )))
+            .fetch_one(pool)
+            .await
+            .unwrap()
         }
 
         /// Number of rows recorded for a specific event UUID.
         async fn count_for(pool: &PgPool, schema: &str, event_id: Uuid) -> i64 {
-            sqlx::query_scalar(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COUNT(*) FROM {schema}.rebuild_projection WHERE event_id = $1"
-            ))
+            )))
             .bind(event_id)
             .fetch_one(pool)
             .await
@@ -1418,9 +1428,10 @@ mod tests {
         /// Seeds a STALE row that does not correspond to any committed event.
         /// A correct rebuild must wipe it before re-deriving from genesis.
         async fn seed_stale(pool: &PgPool, schema: &str, event_id: Uuid) {
-            sqlx::query(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO {schema}.rebuild_projection (event_id) VALUES ($1)"
-            ))
+            )))
             .bind(event_id)
             .execute(pool)
             .await
@@ -1465,12 +1476,13 @@ mod tests {
 
     impl NoResetProjection {
         async fn migrate(pool: &PgPool, schema: &str) {
-            sqlx::query(&format!(
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE IF NOT EXISTS {schema}.no_reset_projection (
                     seq BIGSERIAL PRIMARY KEY,
                     event_id UUID NOT NULL
                 )"
-            ))
+            )))
             .execute(pool)
             .await
             .unwrap();

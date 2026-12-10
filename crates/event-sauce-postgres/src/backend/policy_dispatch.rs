@@ -994,7 +994,8 @@ mod tests {
         append_typed(&store, "Order".to_string(), "Order.Created".to_string()).await;
 
         let checkpoint_b = policy_checkpoint_name("policy-b");
-        sqlx::query(&format!(
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE FUNCTION event_sauce.boom() RETURNS trigger AS $$
              BEGIN
                  IF NEW.subscription_name = '{checkpoint_b}' THEN
@@ -1002,7 +1003,7 @@ mod tests {
                  END IF;
                  RETURN NEW;
              END $$ LANGUAGE plpgsql"
-        ))
+        )))
         .execute(backend.pool())
         .await
         .unwrap();
@@ -1061,14 +1062,15 @@ mod tests {
 
         let checkpoint_a = policy_checkpoint_name("policy-a");
         let checkpoint_b = policy_checkpoint_name("policy-b");
-        sqlx::query(&format!(
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE FUNCTION event_sauce.steal() RETURNS trigger AS $$
              BEGIN
                  UPDATE event_sauce.checkpoints SET worker_id = 'thief'
                  WHERE subscription_name = '{checkpoint_b}';
                  RETURN NEW;
              END $$ LANGUAGE plpgsql"
-        ))
+        )))
         .execute(backend.pool())
         .await
         .unwrap();

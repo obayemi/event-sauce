@@ -136,7 +136,8 @@ pub(crate) async fn mark_row_failed(
              updated_at = NOW()
          WHERE id = $1 AND locked_by = $2"
     );
-    let affected = sqlx::query(&query)
+    // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+    let affected = sqlx::query(sqlx::AssertSqlSafe(query))
         .bind(id)
         .bind(worker_id)
         .bind(max_failures)

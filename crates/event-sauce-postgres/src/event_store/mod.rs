@@ -259,7 +259,8 @@ impl PostgresEventStore {
              LIMIT $2"
         );
 
-        let rows: Vec<EventRow> = sqlx::query_as::<_, EventRow>(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let rows: Vec<EventRow> = sqlx::query_as::<_, EventRow>(sqlx::AssertSqlSafe(query))
             .bind(from_position.as_i64())
             .bind(limit)
             .fetch_all(&self.pool)
@@ -418,7 +419,8 @@ impl EventStore for PostgresEventStore {
         let from_version_i64 = from_version.as_i64();
 
         Ok(Box::pin(async_stream::try_stream! {
-            let mut rows = sqlx::query_as::<_, EventRow>(&query)
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            let mut rows = sqlx::query_as::<_, EventRow>(sqlx::AssertSqlSafe(query))
                 .bind(aggregate_id)
                 .bind(&aggregate_type)
                 .bind(from_version_i64)
@@ -446,7 +448,8 @@ impl EventStore for PostgresEventStore {
         let from = from_position.as_i64();
 
         Ok(Box::pin(async_stream::try_stream! {
-            let mut rows = sqlx::query_as::<_, EventRow>(&query)
+            // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+            let mut rows = sqlx::query_as::<_, EventRow>(sqlx::AssertSqlSafe(query))
                 .bind(from)
                 .fetch(&pool);
             while let Some(row) = rows.try_next().await
@@ -469,7 +472,8 @@ impl EventStore for PostgresEventStore {
         let events_table = self.qualify_table("events");
         let query = format!("SELECT COALESCE(MAX(id), 0) FROM {events_table}");
 
-        let max: i64 = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let max: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .fetch_one(&self.pool)
             .await
             .map_err(|e| Error::backend("Failed to fetch max position", e))?;
@@ -494,7 +498,8 @@ impl EventStore for PostgresEventStore {
 
         let snapshot_version_i64 = snapshot.snapshot_version.as_i64();
         let snapshot_schema_version_i64 = i64::from(snapshot.snapshot_schema_version);
-        sqlx::query(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(snapshot.aggregate_id)
             .bind(snapshot.aggregate_type.as_str())
             .bind(snapshot_version_i64)
@@ -516,7 +521,8 @@ impl EventStore for PostgresEventStore {
              WHERE aggregate_id = $1 AND aggregate_type = $2"
         );
 
-        let row: Option<SnapshotRow> = sqlx::query_as::<_, SnapshotRow>(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let row: Option<SnapshotRow> = sqlx::query_as::<_, SnapshotRow>(sqlx::AssertSqlSafe(query))
             .bind(stream_id.aggregate_id())
             .bind(stream_id.aggregate_type().as_str())
             .fetch_optional(&self.pool)
@@ -585,7 +591,8 @@ impl PostgresEventStore {
              WHERE aggregate_id = $1 AND aggregate_type = $2"
         );
 
-        let count: i64 = sqlx::query_scalar(&query)
+        // sql-safe: only trusted, caller-configured schema/table identifiers and constants are interpolated; values are bound.
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .bind(stream_id.aggregate_id())
             .bind(stream_id.aggregate_type().as_str())
             .fetch_one(&self.pool)
