@@ -174,10 +174,11 @@ async fn main() -> anyhow::Result<()> {
 
     // Inspect: both workers were alive, but only one did the bulk of the
     // work. The materialized count should equal the events written.
-    let count: i64 =
-        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT n FROM {SCHEMA}.order_totals WHERE id = 1")))
-            .fetch_one(backend.pool())
-            .await?;
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT n FROM {SCHEMA}.order_totals WHERE id = 1"
+    )))
+    .fetch_one(backend.pool())
+    .await?;
 
     let a = worker_a_seen.load(Ordering::SeqCst);
     let b = worker_b_seen.load(Ordering::SeqCst);
