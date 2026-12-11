@@ -19,7 +19,7 @@ repository = "https://github.com/obayemi/event-sauce"
 authors = ["obayemi <martial.elegbede@sensinov.com>"]
 
 [workspace.dependencies]
-# Async runtime (latest stable: 1.48.0)
+# Async runtime
 tokio = { version = "1.48", default-features = false }
 tokio-test = "0.4"
 futures = "0.3"

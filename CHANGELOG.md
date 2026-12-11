@@ -204,6 +204,11 @@ explicitly rather than gated behind a major version bump.
   still requires both core features regardless of which facade flag is
   enabled — its state store calls into the event store for claim
   enforcement, so the two aren't separable yet.)
+- **`event-sauce-postgres` now builds on SQLx 0.9.** SQLx types appear in
+  its public API (`PgPool`, `Transaction`), so applications must upgrade
+  their own `sqlx` dependency to 0.9 as well. The `runtime-tokio-rustls`
+  feature no longer exists there: enable `runtime-tokio` plus a TLS feature
+  such as `tls-rustls-ring` instead.
 
 ### Added
 
@@ -404,6 +409,10 @@ explicitly rather than gated behind a major version bump.
 - The policy dispatcher batches its checkpoint writes per fetched batch (up
   to 500 events) instead of one write per event, so dispatch lag against a
   large log with a low match rate no longer scales with total event volume.
+- Other dependencies were upgraded to their latest majors: `syn` 3,
+  `darling` 0.24, `base64` 0.23, `aes-gcm` 0.11, `sha2` 0.11,
+  `parking_lot` 0.13 and `criterion` 0.8. None of them is part of the public
+  API.
 - The macros' internal `paste` dependency (unmaintained, RUSTSEC-2024-0436)
   is replaced by its maintained fork, `pastey`. Callers of
   `define_events!`/`command_handler!` are unaffected either way, since

@@ -117,19 +117,19 @@ cargo llvm-cov --workspace --all-features --all-targets --summary-only
 
 ### Principle 2: Latest Dependencies
 
-#### Current Versions (as of 2025)
+#### Current Versions (as of December 2026)
 
 | Dependency | Version | Update Frequency |
 |------------|---------|------------------|
-| tokio | 1.48.0 | Check monthly |
-| sqlx | 0.8.6 | Check monthly |
-| serde | 1.0.228 | Check monthly |
-| syn | 2.0.104 | Check monthly |
-| thiserror | 2.0.16 | Check monthly |
-| uuid | 1.18.1 | Check monthly |
-| chrono | 0.4.42 | Check monthly |
-| proptest | 1.9.0 | Check monthly |
-| async-trait | 0.1.88 | Check monthly |
+| tokio | 1.54.1 | Check monthly |
+| sqlx | 0.9.1 | Check monthly |
+| serde | 1.0.230 | Check monthly |
+| syn | 3.0.10 | Check monthly |
+| thiserror | 2.0.21 | Check monthly |
+| uuid | 1.29.3 | Check monthly |
+| chrono | 0.4.45 | Check monthly |
+| proptest | 1.12.0 | Check monthly |
+| async-trait | 0.1.92 | Check monthly |
 
 #### Dependency Management
 
