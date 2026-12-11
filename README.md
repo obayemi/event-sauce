@@ -44,7 +44,7 @@ read models kept up to date from the very events your aggregates emit.
 - ⚙️ **Typed Commands**: lifecycle-aware `Command` handlers over a `Root`, run with `Repository::execute` and a `RetryPolicy` that retries concurrency conflicts (`commands` feature)
 - 🔗 **Units of Work**: atomic commits across event-sourced and state-stored aggregates with `UnitOfWorkStore`, backed by the in-memory and Postgres `TransactionalStore` (`unit-of-work` feature)
 - 🗄️ **Multiple Backends**: PostgreSQL, in-memory
-- 🧪 **Testing First-Class**: In-memory backend for fast tests; 🚀 latest stable dependencies (Tokio 1.48, SQLx 0.8); strict TDD with property-based testing
+- 🧪 **Testing First-Class**: In-memory backend for fast tests; 🚀 latest stable dependencies (Tokio 1.54, SQLx 0.9); strict TDD with property-based testing
 
 ### Event sourcing
 
